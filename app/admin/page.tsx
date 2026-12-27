@@ -11,13 +11,23 @@ type Member = {
   created_at?: string;
 };
 
-// เปลี่ยนรหัส PIN หน้าหลังบ้านได้ที่บรรทัดนี้ครับ
-const ADMIN_PIN = "1234";
-
 export default function AdminPage() {
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [adminPin, setAdminPin] = useState<string>("1234");
+  const [pinLoading, setPinLoading] = useState(true);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
+
+  // สำหรับหน้าต่างเปลี่ยน PIN
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [oldPinInput, setOldPinInput] = useState("");
+  const [newPinInput, setNewPinInput] = useState("");
+  const [confirmPinInput, setConfirmPinInput] = useState("");
+  const [pinChangeMsg, setPinChangeMsg] = useState<{
+    type: "error" | "success";
+    text: string;
+  } | null>(null);
+  const [savingPin, setSavingPin] = useState(false);
 
   const [members, setMembers] = useState<Member[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -28,8 +38,23 @@ export default function AdminPage() {
 
   const audioCtxRef = useRef<AudioContext | null>(null);
 
-  // เช็กว่าเคยปลดล็อก PIN ในแท็บนี้ไว้แล้วหรือยัง
+  // ดึงรหัส PIN จากตาราง settings ใน Supabase
+  const fetchAdminPin = async () => {
+    setPinLoading(true);
+    const { data, error } = await supabase
+      .from("settings")
+      .select("value")
+      .eq("key", "admin_pin")
+      .maybeSingle();
+
+    if (!error && data?.value) {
+      setAdminPin(data.value);
+    }
+    setPinLoading(false);
+  };
+
   useEffect(() => {
+    fetchAdminPin();
     const savedAuth = sessionStorage.getItem("natphop_admin_auth");
     if (savedAuth === "true") {
       setIsUnlocked(true);
@@ -38,7 +63,8 @@ export default function AdminPage() {
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput === ADMIN_PIN) {
+    if (pinLoading) return;
+    if (pinInput === adminPin) {
       setIsUnlocked(true);
       sessionStorage.setItem("natphop_admin_auth", "true");
       setPinError("");
@@ -54,7 +80,66 @@ export default function AdminPage() {
     setPinInput("");
   };
 
-  // สร้างเสียงแจ้งเตือนแบบ Beep (ไม่ต้องใช้ไฟล์ mp3)
+  const handleChangePinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinChangeMsg(null);
+
+    if (oldPinInput !== adminPin) {
+      setPinChangeMsg({ type: "error", text: "รหัส PIN เดิมไม่ถูกต้อง" });
+      return;
+    }
+    if (!/^\d{4}$/.test(newPinInput)) {
+      setPinChangeMsg({
+        type: "error",
+        text: "รหัส PIN ใหม่ต้องเป็นตัวเลข 4 หลักเท่านั้น",
+      });
+      return;
+    }
+    if (newPinInput !== confirmPinInput) {
+      setPinChangeMsg({
+        type: "error",
+        text: "รหัส PIN ใหม่และการยืนยันไม่ตรงกัน",
+      });
+      return;
+    }
+
+    setSavingPin(true);
+    const { error } = await supabase
+      .from("settings")
+      .upsert(
+        {
+          key: "admin_pin",
+          value: newPinInput,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "key" }
+      );
+    setSavingPin(false);
+
+    if (error) {
+      setPinChangeMsg({
+        type: "error",
+        text: `บันทึกรหัสไม่สำเร็จ: ${error.message}`,
+      });
+      return;
+    }
+
+    setAdminPin(newPinInput);
+    setPinChangeMsg({
+      type: "success",
+      text: "เปลี่ยนรหัส PIN เรียบร้อยแล้ว!",
+    });
+    setOldPinInput("");
+    setNewPinInput("");
+    setConfirmPinInput("");
+
+    setTimeout(() => {
+      setShowPinModal(false);
+      setPinChangeMsg(null);
+    }, 1200);
+  };
+
+  // สร้างเสียงแจ้งเตือนแบบ Beep
   const playNotificationSound = () => {
     try {
       const AudioContextClass =
@@ -166,7 +251,6 @@ export default function AdminPage() {
     fetchMembers();
   };
 
-  // รีเซ็ตแต้มรายบุคคลเป็น 0
   const handleResetMemberPoints = async (member: Member) => {
     if (member.points === 0) return;
     const confirmed = window.confirm(
@@ -193,7 +277,6 @@ export default function AdminPage() {
     fetchMembers();
   };
 
-  // ลบรายชื่อรายบุคคล
   const handleDeleteMember = async (member: Member) => {
     const confirmed = window.confirm(
       `ยืนยันลบรายชื่อ "${member.nickname} (${member.contact})" ออกจากระบบหรือไม่?`
@@ -214,7 +297,6 @@ export default function AdminPage() {
     fetchMembers();
   };
 
-  // รีเซ็ตแต้มทุกคนเป็น 0 (เก็บรายชื่อไว้)
   const handleResetAllPoints = async () => {
     if (members.length === 0) return;
     const confirmed = window.confirm(
@@ -241,7 +323,6 @@ export default function AdminPage() {
     fetchMembers();
   };
 
-  // ล้างข้อมูลทั้งหมด (ลบทั้งชื่อและประวัติแต้ม)
   const handleClearAllData = async () => {
     if (members.length === 0) return;
     const confirmed = window.confirm(
@@ -300,15 +381,17 @@ export default function AdminPage() {
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
               placeholder="••••"
-              className="w-full text-center text-2xl tracking-[0.5em] px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
+              disabled={pinLoading}
+              className="w-full text-center text-2xl tracking-[0.5em] px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800 disabled:bg-gray-100"
               autoFocus
             />
             {pinError && <p className="text-red-500 text-sm">{pinError}</p>}
             <button
               type="submit"
-              className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 rounded-xl transition cursor-pointer"
+              disabled={pinLoading}
+              className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 rounded-xl transition cursor-pointer disabled:opacity-50"
             >
-              เข้าสู่ระบบหลังบ้าน
+              {pinLoading ? "กำลังโหลดระบบ..." : "เข้าสู่ระบบหลังบ้าน"}
             </button>
           </form>
         </div>
@@ -354,6 +437,18 @@ export default function AdminPage() {
               {soundEnabled
                 ? "🔔 เปิดเสียงแจ้งเตือนแล้ว"
                 : "🔕 ปิดเสียงแจ้งเตือนอยู่"}
+            </button>
+            <button
+              onClick={() => {
+                setPinChangeMsg(null);
+                setOldPinInput("");
+                setNewPinInput("");
+                setConfirmPinInput("");
+                setShowPinModal(true);
+              }}
+              className="px-4 py-2 rounded-xl font-medium text-sm bg-orange-100 hover:bg-orange-200 text-orange-800 cursor-pointer"
+            >
+              ⚙️ เปลี่ยนรหัส PIN
             </button>
             <button
               onClick={handleLock}
@@ -540,6 +635,94 @@ export default function AdminPage() {
           </div>
         </div>
       </div>
+
+      {/* หน้าต่าง (Modal) เปลี่ยนรหัส PIN */}
+      {showPinModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+            <h2 className="text-lg font-bold text-gray-800 mb-1">
+              ⚙️ ตั้งค่าเปลี่ยนรหัส PIN
+            </h2>
+            <p className="text-xs text-gray-500 mb-4">
+              รหัสใหม่จะถูกบันทึกในระบบทันที (ต้องเป็นตัวเลข 4 หลัก)
+            </p>
+
+            <form onSubmit={handleChangePinSubmit} className="space-y-3">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  รหัส PIN เดิม
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={oldPinInput}
+                  onChange={(e) => setOldPinInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-center text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  รหัส PIN ใหม่ (4 หลัก)
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={newPinInput}
+                  onChange={(e) => setNewPinInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-center text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  ยืนยันรหัส PIN ใหม่อีกครั้ง
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={confirmPinInput}
+                  onChange={(e) => setConfirmPinInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-center text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
+                  required
+                />
+              </div>
+
+              {pinChangeMsg && (
+                <p
+                  className={`text-sm font-medium text-center ${
+                    pinChangeMsg.type === "error"
+                      ? "text-red-500"
+                      : "text-green-600"
+                  }`}
+                >
+                  {pinChangeMsg.text}
+                </p>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPinModal(false)}
+                  className="flex-1 py-2.5 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium text-sm cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPin}
+                  className="flex-1 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm cursor-pointer disabled:opacity-50"
+                >
+                  {savingPin ? "กำลังบันทึก..." : "บันทึกรหัสใหม่"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
