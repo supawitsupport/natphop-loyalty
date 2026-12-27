@@ -58,7 +58,9 @@ export default function AdminPage() {
   const playNotificationSound = () => {
     try {
       const AudioContextClass =
-        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
       if (!audioCtxRef.current) {
         audioCtxRef.current = new AudioContextClass();
       }
@@ -137,7 +139,11 @@ export default function AdminPage() {
     }
   };
 
-  const handleUpdatePoints = async (member: Member, delta: number, note: string) => {
+  const handleUpdatePoints = async (
+    member: Member,
+    delta: number,
+    note: string
+  ) => {
     const newPoints = Math.max(0, (member.points || 0) + delta);
     if (newPoints === member.points) return;
 
@@ -160,21 +166,105 @@ export default function AdminPage() {
     fetchMembers();
   };
 
+  // รีเซ็ตแต้มรายบุคคลเป็น 0
+  const handleResetMemberPoints = async (member: Member) => {
+    if (member.points === 0) return;
+    const confirmed = window.confirm(
+      `ยืนยันรีเซ็ตแต้มของ "${member.nickname} (${member.contact})" จาก ${member.points} แต้ม เป็น 0 แต้ม หรือไม่?`
+    );
+    if (!confirmed) return;
+
+    const { error } = await supabase
+      .from("members")
+      .update({ points: 0 })
+      .eq("id", member.id);
+
+    if (error) {
+      alert(`รีเซ็ตแต้มไม่สำเร็จ: ${error.message}`);
+      return;
+    }
+
+    await supabase.from("point_logs").insert({
+      member_id: member.id,
+      change_amount: -member.points,
+      note: "ร้านค้ารีเซ็ตแต้มเป็น 0",
+    });
+
+    fetchMembers();
+  };
+
+  // ลบรายชื่อรายบุคคล
   const handleDeleteMember = async (member: Member) => {
     const confirmed = window.confirm(
       `ยืนยันลบรายชื่อ "${member.nickname} (${member.contact})" ออกจากระบบหรือไม่?`
     );
     if (!confirmed) return;
 
-    // ลบประวัติแต้มของสมาชิกคนนี้ก่อน (ป้องกันติด Foreign Key)
     await supabase.from("point_logs").delete().eq("member_id", member.id);
 
-    const { error } = await supabase.from("members").delete().eq("id", member.id);
+    const { error } = await supabase
+      .from("members")
+      .delete()
+      .eq("id", member.id);
     if (error) {
       alert(`ลบไม่สำเร็จ: ${error.message}`);
       return;
     }
 
+    fetchMembers();
+  };
+
+  // รีเซ็ตแต้มทุกคนเป็น 0 (เก็บรายชื่อไว้)
+  const handleResetAllPoints = async () => {
+    if (members.length === 0) return;
+    const confirmed = window.confirm(
+      `⚠️ ยืนยันรีเซ็ตแต้มของลูกค้าทั้งหมด (${members.length} คน) ให้เป็น 0 แต้มหรือไม่?\n(รายชื่อและเบอร์โทรจะยังอยู่เหมือนเดิม)`
+    );
+    if (!confirmed) return;
+
+    const { error } = await supabase
+      .from("members")
+      .update({ points: 0 })
+      .neq("id", "00000000-0000-0000-0000-000000000000");
+
+    if (error) {
+      alert(`รีเซ็ตแต้มไม่สำเร็จ: ${error.message}`);
+      return;
+    }
+
+    await supabase
+      .from("point_logs")
+      .delete()
+      .neq("id", "00000000-0000-0000-0000-000000000000");
+
+    alert("รีเซ็ตแต้มทุกคนเป็น 0 เรียบร้อยแล้ว!");
+    fetchMembers();
+  };
+
+  // ล้างข้อมูลทั้งหมด (ลบทั้งชื่อและประวัติแต้ม)
+  const handleClearAllData = async () => {
+    if (members.length === 0) return;
+    const confirmed = window.confirm(
+      `🚨 คำเตือน: ยืนยันลบรายชื่อลูกค้าทั้งหมด (${members.length} คน) และประวัติแต้มทั้งหมดออกจากระบบหรือไม่?\n\nการกระทำนี้ไม่สามารถกู้คืนได้!`
+    );
+    if (!confirmed) return;
+
+    await supabase
+      .from("point_logs")
+      .delete()
+      .neq("id", "00000000-0000-0000-0000-000000000000");
+
+    const { error } = await supabase
+      .from("members")
+      .delete()
+      .neq("id", "00000000-0000-0000-0000-000000000000");
+
+    if (error) {
+      alert(`ล้างข้อมูลไม่สำเร็จ: ${error.message}`);
+      return;
+    }
+
+    alert("ล้างข้อมูลทั้งหมดเรียบร้อยแล้ว!");
     fetchMembers();
   };
 
@@ -246,7 +336,7 @@ export default function AdminPage() {
         <div className="bg-white rounded-2xl shadow p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-gray-800">
-              🍢 หลังบ้าน: ร้านนัดพบชาบูเสียบไม้ [By ครูเต๊าะ]
+              🍢 หลังบ้าน: ร้านนัดพบชาบูเสียบไม้
             </h1>
             <p className="text-sm text-green-600 font-medium mt-1">
               ● {statusText}
@@ -261,7 +351,9 @@ export default function AdminPage() {
                   : "bg-gray-500 hover:bg-gray-600"
               }`}
             >
-              {soundEnabled ? "🔔 เปิดเสียงแจ้งเตือนแล้ว" : "🔕 ปิดเสียงแจ้งเตือนอยู่"}
+              {soundEnabled
+                ? "🔔 เปิดเสียงแจ้งเตือนแล้ว"
+                : "🔕 ปิดเสียงแจ้งเตือนอยู่"}
             </button>
             <button
               onClick={handleLock}
@@ -277,13 +369,15 @@ export default function AdminPage() {
           <div className="bg-white rounded-2xl shadow p-5">
             <p className="text-sm text-gray-500">สมาชิกทั้งหมด</p>
             <p className="text-3xl font-bold text-gray-800 mt-1">
-              {members.length} <span className="text-base font-normal text-gray-500">คน</span>
+              {members.length}{" "}
+              <span className="text-base font-normal text-gray-500">คน</span>
             </p>
           </div>
           <div className="bg-white rounded-2xl shadow p-5">
             <p className="text-sm text-gray-500">แต้มสะสมรวมในระบบ</p>
             <p className="text-3xl font-bold text-orange-600 mt-1">
-              {totalPoints} <span className="text-base font-normal text-gray-500">แต้ม</span>
+              {totalPoints}{" "}
+              <span className="text-base font-normal text-gray-500">แต้ม</span>
             </p>
           </div>
         </div>
@@ -343,7 +437,9 @@ export default function AdminPage() {
                       <td className="py-3 px-2 font-medium text-gray-800">
                         {member.nickname}
                       </td>
-                      <td className="py-3 px-2 text-gray-600">{member.contact}</td>
+                      <td className="py-3 px-2 text-gray-600">
+                        {member.contact}
+                      </td>
                       <td className="py-3 px-2 text-center font-bold text-orange-600 text-lg">
                         {member.points}
                       </td>
@@ -351,7 +447,11 @@ export default function AdminPage() {
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button
                             onClick={() =>
-                              handleUpdatePoints(member, 1, "ร้านค้าเพิ่มแต้ม (+1)")
+                              handleUpdatePoints(
+                                member,
+                                1,
+                                "ร้านค้าเพิ่มแต้ม (+1)"
+                              )
                             }
                             className="bg-green-100 hover:bg-green-200 text-green-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
                           >
@@ -359,7 +459,11 @@ export default function AdminPage() {
                           </button>
                           <button
                             onClick={() =>
-                              handleUpdatePoints(member, 5, "ร้านค้าเพิ่มแต้ม (+5)")
+                              handleUpdatePoints(
+                                member,
+                                5,
+                                "ร้านค้าเพิ่มแต้ม (+5)"
+                              )
                             }
                             className="bg-green-100 hover:bg-green-200 text-green-800 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
                           >
@@ -367,7 +471,11 @@ export default function AdminPage() {
                           </button>
                           <button
                             onClick={() =>
-                              handleUpdatePoints(member, -1, "ร้านค้าลดแต้ม (-1)")
+                              handleUpdatePoints(
+                                member,
+                                -1,
+                                "ร้านค้าลดแต้ม (-1)"
+                              )
                             }
                             className="bg-red-100 hover:bg-red-200 text-red-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
                           >
@@ -388,6 +496,12 @@ export default function AdminPage() {
                             </button>
                           )}
                           <button
+                            onClick={() => handleResetMemberPoints(member)}
+                            className="bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                          >
+                            รีเซ็ต 0
+                          </button>
+                          <button
                             onClick={() => handleDeleteMember(member)}
                             className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
                           >
@@ -400,6 +514,29 @@ export default function AdminPage() {
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        {/* โซนล้าง/เคลียร์ข้อมูลทั้งระบบ */}
+        <div className="bg-white rounded-2xl shadow p-5 border border-red-100">
+          <h3 className="text-sm font-bold text-red-600 mb-3">
+            ⚠️ จัดการข้อมูลทั้งระบบ (ระมัดระวังก่อนกด)
+          </h3>
+          <div className="flex flex-wrap gap-3">
+            <button
+              onClick={handleResetAllPoints}
+              disabled={members.length === 0}
+              className="px-4 py-2 rounded-xl text-sm font-medium bg-amber-100 hover:bg-amber-200 text-amber-900 disabled:opacity-50 cursor-pointer"
+            >
+              🔄 รีเซ็ตแต้มทุกคนเป็น 0
+            </button>
+            <button
+              onClick={handleClearAllData}
+              disabled={members.length === 0}
+              className="px-4 py-2 rounded-xl text-sm font-medium bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 cursor-pointer"
+            >
+              🗑️ ล้างข้อมูลทั้งหมด (ลบทุกชื่อ)
+            </button>
           </div>
         </div>
       </div>
