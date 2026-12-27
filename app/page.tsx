@@ -78,12 +78,23 @@ export default function Home() {
       let currentMember = existingMember;
 
       if (existingMember) {
-        // มีข้อมูลแล้ว -> บวกแต้มเพิ่ม 1 และอัปเดตชื่อเล่นล่าสุด
+        // เช็กว่าชื่อเล่นตรงกับที่ลงทะเบียนไว้หรือไม่ (ไม่สนตัวพิมพ์เล็ก-ใหญ่และช่องว่าง)
+        if (
+          existingMember.nickname.trim().toLowerCase() !==
+          cleanNickname.toLowerCase()
+        ) {
+          setErrorMsg(
+            "เบอร์/อีเมลนี้ถูกลงทะเบียนไว้แล้วในชื่อเล่นอื่น กรุณาตรวจสอบข้อมูล หรือแจ้งพนักงานหน้าร้านครับ"
+          );
+          setLoading(false);
+          return;
+        }
+
+        // ชื่อเล่นตรงกัน -> บวกแต้มเพิ่ม 1 (ไม่เขียนทับชื่อเล่นเดิม)
         const newPoints = (existingMember.points || 0) + 1;
         const { data: updated, error: updateError } = await supabase
           .from("members")
           .update({
-            nickname: cleanNickname,
             points: newPoints,
           })
           .eq("id", existingMember.id)
