@@ -367,7 +367,7 @@ export default function AdminPage() {
         <div className="w-full max-w-sm bg-white rounded-3xl shadow-xl border-t-4 border-orange-500 p-8 text-center">
           <div className="text-4xl mb-2">🔒</div>
           <h1 className="text-xl font-bold text-gray-800">
-            หลังบ้าน: ร้านนัดพบชาบูเสียบไม้
+            หลังบ้าน: ร้านนัดพบชาบูเสียบไม้ By ครูเต๊าะ
           </h1>
           <p className="text-sm text-gray-500 mt-1 mb-6">
             กรุณากรอกรหัส PIN 4 หลักเพื่อเข้าจัดการระบบ
