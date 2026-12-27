@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase";
+import type { User } from "@supabase/supabase-js";
 
 type Member = {
   id: string;
@@ -11,25 +12,21 @@ type Member = {
   created_at?: string;
 };
 
-export default function AdminPage() {
-  const [isUnlocked, setIsUnlocked] = useState(false);
-  const [adminPin, setAdminPin] = useState<string>("1234");
-  const [pinLoading, setPinLoading] = useState(true);
-  const [pinInput, setPinInput] = useState("");
-  const [pinError, setPinError] = useState("");
+type AdminUser = {
+  email: string;
+  name: string | null;
+  role: "admin" | "staff" | "pending";
+  created_at?: string;
+};
 
-  // สำหรับหน้าต่างเปลี่ยน PIN
-  const [showPinModal, setShowPinModal] = useState(false);
-  const [oldPinInput, setOldPinInput] = useState("");
-  const [newPinInput, setNewPinInput] = useState("");
-  const [confirmPinInput, setConfirmPinInput] = useState("");
-  const [pinChangeMsg, setPinChangeMsg] = useState<{
-    type: "error" | "success";
-    text: string;
-  } | null>(null);
-  const [savingPin, setSavingPin] = useState(false);
+export default function AdminPage() {
+  const [authLoading, setAuthLoading] = useState(true);
+  const [user, setUser] = useState<User | null>(null);
+  const [role, setRole] = useState<"admin" | "staff" | "pending" | null>(null);
+  const [authError, setAuthError] = useState("");
 
   const [members, setMembers] = useState<Member[]>([]);
+  const [team, setTeam] = useState<AdminUser[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [statusText, setStatusText] = useState("กำลังเชื่อมต่อแจ้งเตือนสด...");
@@ -38,105 +35,93 @@ export default function AdminPage() {
 
   const audioCtxRef = useRef<AudioContext | null>(null);
 
-  // ดึงรหัส PIN จากตาราง settings ใน Supabase
-  const fetchAdminPin = async () => {
-    setPinLoading(true);
+  // ตรวจสอบสิทธิ์จากตาราง admin_users
+  const checkUserRole = async (currentUser: User) => {
+    const email = currentUser.email?.toLowerCase();
+    if (!email) {
+      setRole("pending");
+      setAuthLoading(false);
+      return;
+    }
+
     const { data, error } = await supabase
-      .from("settings")
-      .select("value")
-      .eq("key", "admin_pin")
+      .from("admin_users")
+      .select("*")
+      .eq("email", email)
       .maybeSingle();
 
-    if (!error && data?.value) {
-      setAdminPin(data.value);
+    if (error) {
+      setAuthError(`ตรวจสอบสิทธิ์ไม่สำเร็จ: ${error.message}`);
+      setRole(null);
+      setAuthLoading(false);
+      return;
     }
-    setPinLoading(false);
+
+    if (data) {
+      setRole(data.role as "admin" | "staff" | "pending");
+    } else {
+      // ถ้ายังไม่เคยลงทะเบียน ให้บันทึกเป็นสถานะ pending (รออนุมัติ)
+      const displayName =
+        currentUser.user_metadata?.full_name ||
+        currentUser.user_metadata?.name ||
+        email.split("@")[0];
+
+      await supabase.from("admin_users").insert({
+        email,
+        name: displayName,
+        role: "pending",
+      });
+      setRole("pending");
+    }
+
+    setAuthLoading(false);
   };
 
   useEffect(() => {
-    fetchAdminPin();
-    const savedAuth = sessionStorage.getItem("natphop_admin_auth");
-    if (savedAuth === "true") {
-      setIsUnlocked(true);
-    }
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) {
+        setUser(session.user);
+        checkUserRole(session.user);
+      } else {
+        setAuthLoading(false);
+      }
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        setUser(session.user);
+        checkUserRole(session.user);
+      } else {
+        setUser(null);
+        setRole(null);
+        setAuthLoading(false);
+      }
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
-  const handleUnlock = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pinLoading) return;
-    if (pinInput === adminPin) {
-      setIsUnlocked(true);
-      sessionStorage.setItem("natphop_admin_auth", "true");
-      setPinError("");
-    } else {
-      setPinError("รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่");
-      setPinInput("");
-    }
-  };
-
-  const handleLock = () => {
-    setIsUnlocked(false);
-    sessionStorage.removeItem("natphop_admin_auth");
-    setPinInput("");
-  };
-
-  const handleChangePinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPinChangeMsg(null);
-
-    if (oldPinInput !== adminPin) {
-      setPinChangeMsg({ type: "error", text: "รหัส PIN เดิมไม่ถูกต้อง" });
-      return;
-    }
-    if (!/^\d{4}$/.test(newPinInput)) {
-      setPinChangeMsg({
-        type: "error",
-        text: "รหัส PIN ใหม่ต้องเป็นตัวเลข 4 หลักเท่านั้น",
-      });
-      return;
-    }
-    if (newPinInput !== confirmPinInput) {
-      setPinChangeMsg({
-        type: "error",
-        text: "รหัส PIN ใหม่และการยืนยันไม่ตรงกัน",
-      });
-      return;
-    }
-
-    setSavingPin(true);
-    const { error } = await supabase
-      .from("settings")
-      .upsert(
-        {
-          key: "admin_pin",
-          value: newPinInput,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "key" }
-      );
-    setSavingPin(false);
-
-    if (error) {
-      setPinChangeMsg({
-        type: "error",
-        text: `บันทึกรหัสไม่สำเร็จ: ${error.message}`,
-      });
-      return;
-    }
-
-    setAdminPin(newPinInput);
-    setPinChangeMsg({
-      type: "success",
-      text: "เปลี่ยนรหัส PIN เรียบร้อยแล้ว!",
+  const handleGoogleLogin = async () => {
+    setAuthError("");
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/admin`,
+      },
     });
-    setOldPinInput("");
-    setNewPinInput("");
-    setConfirmPinInput("");
+    if (error) {
+      setAuthError(`เข้าสู่ระบบไม่สำเร็จ: ${error.message}`);
+    }
+  };
 
-    setTimeout(() => {
-      setShowPinModal(false);
-      setPinChangeMsg(null);
-    }, 1200);
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+    setRole(null);
+    setMembers([]);
+    setTeam([]);
   };
 
   // สร้างเสียงแจ้งเตือนแบบ Beep
@@ -182,10 +167,24 @@ export default function AdminPage() {
     setLoading(false);
   };
 
+  const fetchTeam = async () => {
+    const { data, error } = await supabase
+      .from("admin_users")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      setTeam(data as AdminUser[]);
+    }
+  };
+
   useEffect(() => {
-    if (!isUnlocked) return;
+    if (role !== "admin" && role !== "staff") return;
 
     fetchMembers();
+    if (role === "admin") {
+      fetchTeam();
+    }
 
     const channel = supabase
       .channel("admin-point-logs")
@@ -214,7 +213,7 @@ export default function AdminPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [isUnlocked, soundEnabled]);
+  }, [role, soundEnabled]);
 
   const handleToggleSound = () => {
     const next = !soundEnabled;
@@ -229,6 +228,7 @@ export default function AdminPage() {
     delta: number,
     note: string
   ) => {
+    if (role !== "admin") return;
     const newPoints = Math.max(0, (member.points || 0) + delta);
     if (newPoints === member.points) return;
 
@@ -252,7 +252,7 @@ export default function AdminPage() {
   };
 
   const handleResetMemberPoints = async (member: Member) => {
-    if (member.points === 0) return;
+    if (role !== "admin" || member.points === 0) return;
     const confirmed = window.confirm(
       `ยืนยันรีเซ็ตแต้มของ "${member.nickname} (${member.contact})" จาก ${member.points} แต้ม เป็น 0 แต้ม หรือไม่?`
     );
@@ -271,13 +271,14 @@ export default function AdminPage() {
     await supabase.from("point_logs").insert({
       member_id: member.id,
       change_amount: -member.points,
-      note: "ร้านค้ารีเซ็ตแต้มเป็น 0",
+      note: "แอดมินรีเซ็ตแต้มเป็น 0",
     });
 
     fetchMembers();
   };
 
   const handleDeleteMember = async (member: Member) => {
+    if (role !== "admin") return;
     const confirmed = window.confirm(
       `ยืนยันลบรายชื่อ "${member.nickname} (${member.contact})" ออกจากระบบหรือไม่?`
     );
@@ -298,7 +299,7 @@ export default function AdminPage() {
   };
 
   const handleResetAllPoints = async () => {
-    if (members.length === 0) return;
+    if (role !== "admin" || members.length === 0) return;
     const confirmed = window.confirm(
       `⚠️ ยืนยันรีเซ็ตแต้มของลูกค้าทั้งหมด (${members.length} คน) ให้เป็น 0 แต้มหรือไม่?\n(รายชื่อและเบอร์โทรจะยังอยู่เหมือนเดิม)`
     );
@@ -324,7 +325,7 @@ export default function AdminPage() {
   };
 
   const handleClearAllData = async () => {
-    if (members.length === 0) return;
+    if (role !== "admin" || members.length === 0) return;
     const confirmed = window.confirm(
       `🚨 คำเตือน: ยืนยันลบรายชื่อลูกค้าทั้งหมด (${members.length} คน) และประวัติแต้มทั้งหมดออกจากระบบหรือไม่?\n\nการกระทำนี้ไม่สามารถกู้คืนได้!`
     );
@@ -349,6 +350,55 @@ export default function AdminPage() {
     fetchMembers();
   };
 
+  // จัดการสิทธิ์ทีมงาน (เฉพาะ Admin)
+  const handleChangeTeamRole = async (
+    targetEmail: string,
+    newRole: "admin" | "staff" | "pending"
+  ) => {
+    if (role !== "admin") return;
+    if (targetEmail === user?.email?.toLowerCase() && newRole !== "admin") {
+      alert("ไม่สามารถลดสิทธิ์บัญชีของตัวเองที่กำลังใช้งานอยู่ได้ครับ");
+      return;
+    }
+
+    const { error } = await supabase
+      .from("admin_users")
+      .update({ role: newRole })
+      .eq("email", targetEmail);
+
+    if (error) {
+      alert(`อัปเดตสิทธิ์ไม่สำเร็จ: ${error.message}`);
+      return;
+    }
+
+    fetchTeam();
+  };
+
+  const handleDeleteTeamMember = async (targetEmail: string) => {
+    if (role !== "admin") return;
+    if (targetEmail === user?.email?.toLowerCase()) {
+      alert("ไม่สามารถลบบัญชีของตัวเองที่กำลังใช้งานอยู่ได้ครับ");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `ยืนยันลบบัญชี "${targetEmail}" ออกจากทีมงานหรือไม่?`
+    );
+    if (!confirmed) return;
+
+    const { error } = await supabase
+      .from("admin_users")
+      .delete()
+      .eq("email", targetEmail);
+
+    if (error) {
+      alert(`ลบไม่สำเร็จ: ${error.message}`);
+      return;
+    }
+
+    fetchTeam();
+  };
+
   const filteredMembers = members.filter((m) => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
@@ -360,45 +410,99 @@ export default function AdminPage() {
 
   const totalPoints = members.reduce((sum, m) => sum + (m.points || 0), 0);
 
-  // หน้าจอล็อกรหัส PIN
-  if (!isUnlocked) {
+  // 1. กำลังตรวจสอบสถานะล็อกอิน
+  if (authLoading) {
+    return (
+      <main className="min-h-screen bg-[#FFF7ED] flex items-center justify-center p-4">
+        <p className="text-gray-600 font-medium">กำลังตรวจสอบสิทธิ์เข้าใช้งาน...</p>
+      </main>
+    );
+  }
+
+  // 2. ยังไม่ได้ล็อกอิน
+  if (!user) {
     return (
       <main className="min-h-screen bg-[#FFF7ED] flex items-center justify-center p-4">
         <div className="w-full max-w-sm bg-white rounded-3xl shadow-xl border-t-4 border-orange-500 p-8 text-center">
-          <div className="text-4xl mb-2">🔒</div>
+          <div className="text-4xl mb-2">🍢</div>
           <h1 className="text-xl font-bold text-gray-800">
             หลังบ้าน: ร้านนัดพบชาบูเสียบไม้ By ครูเต๊าะ
           </h1>
           <p className="text-sm text-gray-500 mt-1 mb-6">
-            กรุณากรอกรหัส PIN 4 หลักเพื่อเข้าจัดการระบบ
+            เข้าสู่ระบบด้วยบัญชี Google (Gmail) สำหรับเจ้าของร้านและพนักงาน
           </p>
 
-          <form onSubmit={handleUnlock} className="space-y-4">
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={4}
-              value={pinInput}
-              onChange={(e) => setPinInput(e.target.value)}
-              placeholder="••••"
-              disabled={pinLoading}
-              className="w-full text-center text-2xl tracking-[0.5em] px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800 disabled:bg-gray-100"
-              autoFocus
-            />
-            {pinError && <p className="text-red-500 text-sm">{pinError}</p>}
-            <button
-              type="submit"
-              disabled={pinLoading}
-              className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 rounded-xl transition cursor-pointer disabled:opacity-50"
-            >
-              {pinLoading ? "กำลังโหลดระบบ..." : "เข้าสู่ระบบหลังบ้าน"}
-            </button>
-          </form>
+          {authError && (
+            <p className="text-red-500 text-sm mb-4">{authError}</p>
+          )}
+
+          <button
+            onClick={handleGoogleLogin}
+            className="w-full flex items-center justify-center gap-3 bg-white hover:bg-gray-50 text-gray-800 font-semibold py-3 px-4 rounded-xl border border-gray-300 shadow-sm transition cursor-pointer"
+          >
+            <svg className="w-5 h-5" viewBox="0 0 24 24">
+              <path
+                fill="#4285F4"
+                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+              />
+            </svg>
+            เข้าสู่ระบบด้วย Google
+          </button>
         </div>
       </main>
     );
   }
 
+  // 3. ล็อกอินแล้ว แต่สถานะยังรออนุมัติ (Pending)
+  if (role === "pending" || !role) {
+    return (
+      <main className="min-h-screen bg-[#FFF7ED] flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border-t-4 border-amber-500 p-8 text-center">
+          <div className="text-4xl mb-2">⏳</div>
+          <h1 className="text-xl font-bold text-gray-800">
+            รอเจ้าของร้านอนุมัติสิทธิ์
+          </h1>
+          <p className="text-sm text-gray-600 mt-2">
+            บัญชี <span className="font-semibold text-gray-800">{user.email}</span>{" "}
+            ได้ส่งคำขอเข้าใช้งานระบบหลังบ้านแล้ว
+          </p>
+          <p className="text-xs text-gray-500 mt-2 mb-6">
+            กรุณาแจ้งเจ้าของร้านหรือแอดมินให้อนุมัติสิทธิ์ให้คุณ จากนั้นกดปุ่มรีเฟรชด้านล่าง
+          </p>
+          <div className="flex gap-2 justify-center">
+            <button
+              onClick={() => checkUserRole(user)}
+              className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-medium text-sm cursor-pointer"
+            >
+              รีเฟรชตรวจสอบสิทธิ์
+            </button>
+            <button
+              onClick={handleLogout}
+              className="px-4 py-2.5 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium text-sm cursor-pointer"
+            >
+              ออกจากระบบ
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const isAdmin = role === "admin";
+
+  // 4. เข้าสู่หน้าหลังบ้านสำเร็จ (แยกสิทธิ์ Admin / Staff)
   return (
     <main className="min-h-screen bg-gray-100 p-4 md:p-8">
       <div className="max-w-5xl mx-auto space-y-5">
@@ -418,11 +522,22 @@ export default function AdminPage() {
         {/* ส่วนหัว */}
         <div className="bg-white rounded-2xl shadow p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-gray-800">
-              🍢 หลังบ้าน: ร้านนัดพบชาบูเสียบไม้
-            </h1>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-2xl font-bold text-gray-800">
+                🍢 หลังบ้าน: ร้านนัดพบชาบูเสียบไม้
+              </h1>
+              <span
+                className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                  isAdmin
+                    ? "bg-orange-100 text-orange-700"
+                    : "bg-blue-100 text-blue-700"
+                }`}
+              >
+                {isAdmin ? "👑 แอดมิน (จัดการได้ทั้งหมด)" : "🧑‍🍳 พนักงานร้าน (ดูข้อมูลอย่างเดียว)"}
+              </span>
+            </div>
             <p className="text-sm text-green-600 font-medium mt-1">
-              ● {statusText}
+              ● {statusText} • ผู้ใช้งาน: {user.email}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -439,22 +554,10 @@ export default function AdminPage() {
                 : "🔕 ปิดเสียงแจ้งเตือนอยู่"}
             </button>
             <button
-              onClick={() => {
-                setPinChangeMsg(null);
-                setOldPinInput("");
-                setNewPinInput("");
-                setConfirmPinInput("");
-                setShowPinModal(true);
-              }}
-              className="px-4 py-2 rounded-xl font-medium text-sm bg-orange-100 hover:bg-orange-200 text-orange-800 cursor-pointer"
-            >
-              ⚙️ เปลี่ยนรหัส PIN
-            </button>
-            <button
-              onClick={handleLock}
+              onClick={handleLogout}
               className="px-4 py-2 rounded-xl font-medium text-sm bg-gray-200 hover:bg-gray-300 text-gray-700 cursor-pointer"
             >
-              ล็อกหน้าจอ
+              ออกจากระบบ
             </button>
           </div>
         </div>
@@ -507,19 +610,25 @@ export default function AdminPage() {
                   <th className="py-3 px-2">ชื่อเล่น</th>
                   <th className="py-3 px-2">เบอร์ / อีเมล</th>
                   <th className="py-3 px-2 text-center">แต้ม</th>
-                  <th className="py-3 px-2 text-right">จัดการ</th>
+                  {isAdmin && <th className="py-3 px-2 text-right">จัดการ</th>}
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-gray-400">
+                    <td
+                      colSpan={isAdmin ? 4 : 3}
+                      className="py-8 text-center text-gray-400"
+                    >
                       กำลังโหลดข้อมูล...
                     </td>
                   </tr>
                 ) : filteredMembers.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-gray-400">
+                    <td
+                      colSpan={isAdmin ? 4 : 3}
+                      className="py-8 text-center text-gray-400"
+                    >
                       ไม่พบข้อมูลสมาชิก
                     </td>
                   </tr>
@@ -538,72 +647,74 @@ export default function AdminPage() {
                       <td className="py-3 px-2 text-center font-bold text-orange-600 text-lg">
                         {member.points}
                       </td>
-                      <td className="py-3 px-2 text-right">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          <button
-                            onClick={() =>
-                              handleUpdatePoints(
-                                member,
-                                1,
-                                "ร้านค้าเพิ่มแต้ม (+1)"
-                              )
-                            }
-                            className="bg-green-100 hover:bg-green-200 text-green-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                          >
-                            +1
-                          </button>
-                          <button
-                            onClick={() =>
-                              handleUpdatePoints(
-                                member,
-                                5,
-                                "ร้านค้าเพิ่มแต้ม (+5)"
-                              )
-                            }
-                            className="bg-green-100 hover:bg-green-200 text-green-800 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                          >
-                            +5
-                          </button>
-                          <button
-                            onClick={() =>
-                              handleUpdatePoints(
-                                member,
-                                -1,
-                                "ร้านค้าลดแต้ม (-1)"
-                              )
-                            }
-                            className="bg-red-100 hover:bg-red-200 text-red-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                          >
-                            -1
-                          </button>
-                          {member.points >= 10 && (
+                      {isAdmin && (
+                        <td className="py-3 px-2 text-right">
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
                             <button
                               onClick={() =>
                                 handleUpdatePoints(
                                   member,
-                                  -10,
-                                  "ลูกค้าแลกของรางวัลฟรี (-10 แต้ม)"
+                                  1,
+                                  "แอดมินเพิ่มแต้ม (+1)"
                                 )
                               }
-                              className="bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                              className="bg-green-100 hover:bg-green-200 text-green-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
                             >
-                              แลกฟรี (-10)
+                              +1
                             </button>
-                          )}
-                          <button
-                            onClick={() => handleResetMemberPoints(member)}
-                            className="bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                          >
-                            รีเซ็ต 0
-                          </button>
-                          <button
-                            onClick={() => handleDeleteMember(member)}
-                            className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
-                          >
-                            ลบ
-                          </button>
-                        </div>
-                      </td>
+                            <button
+                              onClick={() =>
+                                handleUpdatePoints(
+                                  member,
+                                  5,
+                                  "แอดมินเพิ่มแต้ม (+5)"
+                                )
+                              }
+                              className="bg-green-100 hover:bg-green-200 text-green-800 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                            >
+                              +5
+                            </button>
+                            <button
+                              onClick={() =>
+                                handleUpdatePoints(
+                                  member,
+                                  -1,
+                                  "แอดมินลดแต้ม (-1)"
+                                )
+                              }
+                              className="bg-red-100 hover:bg-red-200 text-red-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                            >
+                              -1
+                            </button>
+                            {member.points >= 10 && (
+                              <button
+                                onClick={() =>
+                                  handleUpdatePoints(
+                                    member,
+                                    -10,
+                                    "ลูกค้าแลกของรางวัลฟรี (-10 แต้ม)"
+                                  )
+                                }
+                                className="bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                              >
+                                แลกฟรี (-10)
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleResetMemberPoints(member)}
+                              className="bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                            >
+                              รีเซ็ต 0
+                            </button>
+                            <button
+                              onClick={() => handleDeleteMember(member)}
+                              className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                            >
+                              ลบ
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -612,117 +723,125 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* โซนล้าง/เคลียร์ข้อมูลทั้งระบบ */}
-        <div className="bg-white rounded-2xl shadow p-5 border border-red-100">
-          <h3 className="text-sm font-bold text-red-600 mb-3">
-            ⚠️ จัดการข้อมูลทั้งระบบ (ระมัดระวังก่อนกด)
-          </h3>
-          <div className="flex flex-wrap gap-3">
-            <button
-              onClick={handleResetAllPoints}
-              disabled={members.length === 0}
-              className="px-4 py-2 rounded-xl text-sm font-medium bg-amber-100 hover:bg-amber-200 text-amber-900 disabled:opacity-50 cursor-pointer"
-            >
-              🔄 รีเซ็ตแต้มทุกคนเป็น 0
-            </button>
-            <button
-              onClick={handleClearAllData}
-              disabled={members.length === 0}
-              className="px-4 py-2 rounded-xl text-sm font-medium bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 cursor-pointer"
-            >
-              🗑️ ล้างข้อมูลทั้งหมด (ลบทุกชื่อ)
-            </button>
+        {/* โซนจัดการทีมงาน & สิทธิ์ (แสดงเฉพาะ Admin) */}
+        {isAdmin && (
+          <div className="bg-white rounded-2xl shadow p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-gray-800">
+                👥 จัดการทีมงานและสิทธิ์การใช้งาน
+              </h2>
+              <button
+                onClick={fetchTeam}
+                className="text-sm font-medium text-orange-600 hover:text-orange-700 cursor-pointer"
+              >
+                รีเฟรชรายชื่อทีม
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-200 text-sm text-gray-500">
+                    <th className="py-2.5 px-2">ชื่อ</th>
+                    <th className="py-2.5 px-2">อีเมล (Gmail)</th>
+                    <th className="py-2.5 px-2 text-center">สิทธิ์ปัจจุบัน</th>
+                    <th className="py-2.5 px-2 text-right">ปรับสิทธิ์</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {team.map((t) => (
+                    <tr
+                      key={t.email}
+                      className="border-b border-gray-100 hover:bg-gray-50"
+                    >
+                      <td className="py-3 px-2 font-medium text-gray-800">
+                        {t.name || "-"}
+                      </td>
+                      <td className="py-3 px-2 text-gray-600 text-sm">
+                        {t.email}
+                      </td>
+                      <td className="py-3 px-2 text-center">
+                        <span
+                          className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                            t.role === "admin"
+                              ? "bg-orange-100 text-orange-700"
+                              : t.role === "staff"
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {t.role === "admin"
+                            ? "👑 แอดมิน"
+                            : t.role === "staff"
+                            ? "🧑‍🍳 พนักงาน"
+                            : "⏳ รออนุมัติ"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-2 text-right">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                          {t.role !== "staff" && (
+                            <button
+                              onClick={() =>
+                                handleChangeTeamRole(t.email, "staff")
+                              }
+                              className="bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                            >
+                              ให้เป็นพนักงาน
+                            </button>
+                          )}
+                          {t.role !== "admin" && (
+                            <button
+                              onClick={() =>
+                                handleChangeTeamRole(t.email, "admin")
+                              }
+                              className="bg-orange-100 hover:bg-orange-200 text-orange-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                            >
+                              ให้เป็นแอดมิน
+                            </button>
+                          )}
+                          {t.email !== user.email?.toLowerCase() && (
+                            <button
+                              onClick={() => handleDeleteTeamMember(t.email)}
+                              className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                            >
+                              ลบออก
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* โซนล้าง/เคลียร์ข้อมูลทั้งระบบ (แสดงเฉพาะ Admin) */}
+        {isAdmin && (
+          <div className="bg-white rounded-2xl shadow p-5 border border-red-100">
+            <h3 className="text-sm font-bold text-red-600 mb-3">
+              ⚠️ จัดการข้อมูลทั้งระบบ (ระมัดระวังก่อนกด)
+            </h3>
+            <div className="flex flex-wrap gap-3">
+              <button
+                onClick={handleResetAllPoints}
+                disabled={members.length === 0}
+                className="px-4 py-2 rounded-xl text-sm font-medium bg-amber-100 hover:bg-amber-200 text-amber-900 disabled:opacity-50 cursor-pointer"
+              >
+                🔄 รีเซ็ตแต้มทุกคนเป็น 0
+              </button>
+              <button
+                onClick={handleClearAllData}
+                disabled={members.length === 0}
+                className="px-4 py-2 rounded-xl text-sm font-medium bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 cursor-pointer"
+              >
+                🗑️ ล้างข้อมูลทั้งหมด (ลบทุกชื่อ)
+              </button>
+            </div>
+          </div>
+        )}
       </div>
-
-      {/* หน้าต่าง (Modal) เปลี่ยนรหัส PIN */}
-      {showPinModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
-            <h2 className="text-lg font-bold text-gray-800 mb-1">
-              ⚙️ ตั้งค่าเปลี่ยนรหัส PIN
-            </h2>
-            <p className="text-xs text-gray-500 mb-4">
-              รหัสใหม่จะถูกบันทึกในระบบทันที (ต้องเป็นตัวเลข 4 หลัก)
-            </p>
-
-            <form onSubmit={handleChangePinSubmit} className="space-y-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  รหัส PIN เดิม
-                </label>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={oldPinInput}
-                  onChange={(e) => setOldPinInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-center text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  รหัส PIN ใหม่ (4 หลัก)
-                </label>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={newPinInput}
-                  onChange={(e) => setNewPinInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-center text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  ยืนยันรหัส PIN ใหม่อีกครั้ง
-                </label>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={confirmPinInput}
-                  onChange={(e) => setConfirmPinInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-center text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
-                  required
-                />
-              </div>
-
-              {pinChangeMsg && (
-                <p
-                  className={`text-sm font-medium text-center ${
-                    pinChangeMsg.type === "error"
-                      ? "text-red-500"
-                      : "text-green-600"
-                  }`}
-                >
-                  {pinChangeMsg.text}
-                </p>
-              )}
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPinModal(false)}
-                  className="flex-1 py-2.5 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium text-sm cursor-pointer"
-                >
-                  ยกเลิก
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingPin}
-                  className="flex-1 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm cursor-pointer disabled:opacity-50"
-                >
-                  {savingPin ? "กำลังบันทึก..." : "บันทึกรหัสใหม่"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </main>
   );
 }
