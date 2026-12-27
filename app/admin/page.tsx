@@ -10,6 +10,15 @@ type Member = {
   contact: string;
   points: number;
   created_at?: string;
+  updated_at?: string;
+};
+
+type PointLog = {
+  id: string;
+  member_id: string;
+  change_amount: number;
+  note: string | null;
+  created_at: string;
 };
 
 type AdminUser = {
@@ -19,6 +28,20 @@ type AdminUser = {
   created_at?: string;
 };
 
+// ฟังก์ชันแปลงวันที่/เวลาเป็นภาษาไทย (เช่น 28 ธ.ค. 69 04:20 น.)
+function formatThaiDateTime(dateStr?: string | null) {
+  if (!dateStr) return "-";
+  const date = new Date(dateStr);
+  if (isNaN(date.getTime())) return "-";
+  return date.toLocaleString("th-TH", {
+    day: "2-digit",
+    month: "short",
+    year: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }) + " น.";
+}
+
 export default function AdminPage() {
   const [authLoading, setAuthLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
@@ -26,6 +49,7 @@ export default function AdminPage() {
   const [authError, setAuthError] = useState("");
 
   const [members, setMembers] = useState<Member[]>([]);
+  const [logs, setLogs] = useState<PointLog[]>([]);
   const [team, setTeam] = useState<AdminUser[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -60,7 +84,6 @@ export default function AdminPage() {
     if (data) {
       setRole(data.role as "admin" | "staff" | "pending");
     } else {
-      // ถ้ายังไม่เคยลงทะเบียน ให้บันทึกเป็นสถานะ pending (รออนุมัติ)
       const displayName =
         currentUser.user_metadata?.full_name ||
         currentUser.user_metadata?.name ||
@@ -121,6 +144,7 @@ export default function AdminPage() {
     setUser(null);
     setRole(null);
     setMembers([]);
+    setLogs([]);
     setTeam([]);
   };
 
@@ -154,15 +178,25 @@ export default function AdminPage() {
     }
   };
 
-  const fetchMembers = async () => {
+  const fetchMembersAndLogs = async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .from("members")
-      .select("*")
-      .order("points", { ascending: false });
+    const [membersRes, logsRes] = await Promise.all([
+      supabase
+        .from("members")
+        .select("*")
+        .order("points", { ascending: false }),
+      supabase
+        .from("point_logs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(50),
+    ]);
 
-    if (!error && data) {
-      setMembers(data);
+    if (!membersRes.error && membersRes.data) {
+      setMembers(membersRes.data);
+    }
+    if (!logsRes.error && logsRes.data) {
+      setLogs(logsRes.data as PointLog[]);
     }
     setLoading(false);
   };
@@ -181,7 +215,7 @@ export default function AdminPage() {
   useEffect(() => {
     if (role !== "admin" && role !== "staff") return;
 
-    fetchMembers();
+    fetchMembersAndLogs();
     if (role === "admin") {
       fetchTeam();
     }
@@ -192,7 +226,7 @@ export default function AdminPage() {
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "point_logs" },
         (payload) => {
-          fetchMembers();
+          fetchMembersAndLogs();
           const note = payload.new?.note || "มีการอัปเดตแต้มใหม่";
           const amount = payload.new?.change_amount ?? 0;
           setLatestAlert(`${note} (${amount > 0 ? `+${amount}` : amount} แต้ม)`);
@@ -248,7 +282,7 @@ export default function AdminPage() {
       note,
     });
 
-    fetchMembers();
+    fetchMembersAndLogs();
   };
 
   const handleResetMemberPoints = async (member: Member) => {
@@ -274,7 +308,7 @@ export default function AdminPage() {
       note: "แอดมินรีเซ็ตแต้มเป็น 0",
     });
 
-    fetchMembers();
+    fetchMembersAndLogs();
   };
 
   const handleDeleteMember = async (member: Member) => {
@@ -295,7 +329,7 @@ export default function AdminPage() {
       return;
     }
 
-    fetchMembers();
+    fetchMembersAndLogs();
   };
 
   const handleResetAllPoints = async () => {
@@ -321,7 +355,7 @@ export default function AdminPage() {
       .neq("id", "00000000-0000-0000-0000-000000000000");
 
     alert("รีเซ็ตแต้มทุกคนเป็น 0 เรียบร้อยแล้ว!");
-    fetchMembers();
+    fetchMembersAndLogs();
   };
 
   const handleClearAllData = async () => {
@@ -347,7 +381,7 @@ export default function AdminPage() {
     }
 
     alert("ล้างข้อมูลทั้งหมดเรียบร้อยแล้ว!");
-    fetchMembers();
+    fetchMembersAndLogs();
   };
 
   // จัดการสิทธิ์ทีมงาน (เฉพาะ Admin)
@@ -398,6 +432,15 @@ export default function AdminPage() {
 
     fetchTeam();
   };
+
+  // จับคู่ข้อมูล member_id เพื่อดึงชื่อและเวลาล่าสุด
+  const memberMap = new Map(members.map((m) => [m.id, m]));
+  const lastActivityMap = new Map<string, string>();
+  for (const log of logs) {
+    if (!lastActivityMap.has(log.member_id)) {
+      lastActivityMap.set(log.member_id, log.created_at);
+    }
+  }
 
   const filteredMembers = members.filter((m) => {
     const q = searchQuery.trim().toLowerCase();
@@ -502,7 +545,7 @@ export default function AdminPage() {
 
   const isAdmin = role === "admin";
 
-  // 4. เข้าสู่หน้าหลังบ้านสำเร็จ (แยกสิทธิ์ Admin / Staff)
+  // 4. เข้าสู่หน้าหลังบ้านสำเร็จ
   return (
     <main className="min-h-screen bg-gray-100 p-4 md:p-8">
       <div className="max-w-5xl mx-auto space-y-5">
@@ -524,7 +567,7 @@ export default function AdminPage() {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl font-bold text-gray-800">
-                🍢 หลังบ้าน: ร้านนัดพบชาบูเสียบไม้
+                🍢 หลังบ้าน: ร้านนัดพบชาบูเสียบไม้ By ครูเต๊าะ
               </h1>
               <span
                 className={`text-xs font-bold px-2.5 py-1 rounded-full ${
@@ -533,7 +576,9 @@ export default function AdminPage() {
                     : "bg-blue-100 text-blue-700"
                 }`}
               >
-                {isAdmin ? "👑 แอดมิน (จัดการได้ทั้งหมด)" : "🧑‍🍳 พนักงานร้าน (ดูข้อมูลอย่างเดียว)"}
+                {isAdmin
+                  ? "👑 แอดมิน (จัดการได้ทั้งหมด)"
+                  : "🧑‍🍳 พนักงานร้าน (ดูข้อมูลอย่างเดียว)"}
               </span>
             </div>
             <p className="text-sm text-green-600 font-medium mt-1">
@@ -580,7 +625,7 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* ตารางรายชื่อ + ช่องค้นหา */}
+        {/* ตารางรายชื่อ + ช่องค้นหา + วันที่/เวลาล่าสุด */}
         <div className="bg-white rounded-2xl shadow p-5">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
             <h2 className="text-lg font-bold text-gray-800">
@@ -595,7 +640,7 @@ export default function AdminPage() {
                 className="px-4 py-2 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800 w-full md:w-64"
               />
               <button
-                onClick={fetchMembers}
+                onClick={fetchMembersAndLogs}
                 className="text-sm font-medium text-orange-600 hover:text-orange-700 whitespace-nowrap px-2 cursor-pointer"
               >
                 รีเฟรช
@@ -610,6 +655,7 @@ export default function AdminPage() {
                   <th className="py-3 px-2">ชื่อเล่น</th>
                   <th className="py-3 px-2">เบอร์ / อีเมล</th>
                   <th className="py-3 px-2 text-center">แต้ม</th>
+                  <th className="py-3 px-2">อัปเดตล่าสุด</th>
                   {isAdmin && <th className="py-3 px-2 text-right">จัดการ</th>}
                 </tr>
               </thead>
@@ -617,7 +663,7 @@ export default function AdminPage() {
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={isAdmin ? 4 : 3}
+                      colSpan={isAdmin ? 5 : 4}
                       className="py-8 text-center text-gray-400"
                     >
                       กำลังโหลดข้อมูล...
@@ -626,97 +672,177 @@ export default function AdminPage() {
                 ) : filteredMembers.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={isAdmin ? 4 : 3}
+                      colSpan={isAdmin ? 5 : 4}
                       className="py-8 text-center text-gray-400"
                     >
                       ไม่พบข้อมูลสมาชิก
                     </td>
                   </tr>
                 ) : (
-                  filteredMembers.map((member) => (
-                    <tr
-                      key={member.id}
-                      className="border-b border-gray-100 hover:bg-gray-50"
-                    >
-                      <td className="py-3 px-2 font-medium text-gray-800">
-                        {member.nickname}
-                      </td>
-                      <td className="py-3 px-2 text-gray-600">
-                        {member.contact}
-                      </td>
-                      <td className="py-3 px-2 text-center font-bold text-orange-600 text-lg">
-                        {member.points}
-                      </td>
-                      {isAdmin && (
-                        <td className="py-3 px-2 text-right">
-                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                            <button
-                              onClick={() =>
-                                handleUpdatePoints(
-                                  member,
-                                  1,
-                                  "แอดมินเพิ่มแต้ม (+1)"
-                                )
-                              }
-                              className="bg-green-100 hover:bg-green-200 text-green-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                            >
-                              +1
-                            </button>
-                            <button
-                              onClick={() =>
-                                handleUpdatePoints(
-                                  member,
-                                  5,
-                                  "แอดมินเพิ่มแต้ม (+5)"
-                                )
-                              }
-                              className="bg-green-100 hover:bg-green-200 text-green-800 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                            >
-                              +5
-                            </button>
-                            <button
-                              onClick={() =>
-                                handleUpdatePoints(
-                                  member,
-                                  -1,
-                                  "แอดมินลดแต้ม (-1)"
-                                )
-                              }
-                              className="bg-red-100 hover:bg-red-200 text-red-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                            >
-                              -1
-                            </button>
-                            {member.points >= 10 && (
+                  filteredMembers.map((member) => {
+                    const lastTime =
+                      lastActivityMap.get(member.id) ||
+                      member.updated_at ||
+                      member.created_at;
+                    return (
+                      <tr
+                        key={member.id}
+                        className="border-b border-gray-100 hover:bg-gray-50"
+                      >
+                        <td className="py-3 px-2 font-medium text-gray-800">
+                          {member.nickname}
+                        </td>
+                        <td className="py-3 px-2 text-gray-600">
+                          {member.contact}
+                        </td>
+                        <td className="py-3 px-2 text-center font-bold text-orange-600 text-lg">
+                          {member.points}
+                        </td>
+                        <td className="py-3 px-2 text-xs text-gray-500 whitespace-nowrap">
+                          {formatThaiDateTime(lastTime)}
+                        </td>
+                        {isAdmin && (
+                          <td className="py-3 px-2 text-right">
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
                               <button
                                 onClick={() =>
                                   handleUpdatePoints(
                                     member,
-                                    -10,
-                                    "ลูกค้าแลกของรางวัลฟรี (-10 แต้ม)"
+                                    1,
+                                    "แอดมินเพิ่มแต้ม (+1)"
                                   )
                                 }
-                                className="bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                                className="bg-green-100 hover:bg-green-200 text-green-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
                               >
-                                แลกฟรี (-10)
+                                +1
                               </button>
-                            )}
-                            <button
-                              onClick={() => handleResetMemberPoints(member)}
-                              className="bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                            >
-                              รีเซ็ต 0
-                            </button>
-                            <button
-                              onClick={() => handleDeleteMember(member)}
-                              className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
-                            >
-                              ลบ
-                            </button>
-                          </div>
+                              <button
+                                onClick={() =>
+                                  handleUpdatePoints(
+                                    member,
+                                    5,
+                                    "แอดมินเพิ่มแต้ม (+5)"
+                                  )
+                                }
+                                className="bg-green-100 hover:bg-green-200 text-green-800 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                              >
+                                +5
+                              </button>
+                              <button
+                                onClick={() =>
+                                  handleUpdatePoints(
+                                    member,
+                                    -1,
+                                    "แอดมินลดแต้ม (-1)"
+                                  )
+                                }
+                                className="bg-red-100 hover:bg-red-200 text-red-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                              >
+                                -1
+                              </button>
+                              {member.points >= 10 && (
+                                <button
+                                  onClick={() =>
+                                    handleUpdatePoints(
+                                      member,
+                                      -10,
+                                      "ลูกค้าแลกของรางวัลฟรี (-10 แต้ม)"
+                                    )
+                                  }
+                                  className="bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                                >
+                                  แลกฟรี (-10)
+                                </button>
+                              )}
+                              <button
+                                onClick={() => handleResetMemberPoints(member)}
+                                className="bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                              >
+                                รีเซ็ต 0
+                              </button>
+                              <button
+                                onClick={() => handleDeleteMember(member)}
+                                className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                              >
+                                ลบ
+                              </button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* ตารางประวัติการทำรายการแต้ม (แสดงวันที่/เวลาทุกรายการ) */}
+        <div className="bg-white rounded-2xl shadow p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-bold text-gray-800">
+              🕒 ประวัติการทำรายการแต้มล่าสุด
+            </h2>
+            <span className="text-xs text-gray-500">
+              แสดงล่าสุด {logs.length} รายการ
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-gray-200 text-sm text-gray-500">
+                  <th className="py-2.5 px-2">วันที่ / เวลา</th>
+                  <th className="py-2.5 px-2">ลูกค้า</th>
+                  <th className="py-2.5 px-2 text-center">จำนวนแต้ม</th>
+                  <th className="py-2.5 px-2">หมายเหตุ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logs.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={4}
+                      className="py-6 text-center text-gray-400 text-sm"
+                    >
+                      ยังไม่มีประวัติการทำรายการ
+                    </td>
+                  </tr>
+                ) : (
+                  logs.map((log) => {
+                    const m = memberMap.get(log.member_id);
+                    const isPositive = log.change_amount > 0;
+                    return (
+                      <tr
+                        key={log.id}
+                        className="border-b border-gray-100 hover:bg-gray-50 text-sm"
+                      >
+                        <td className="py-2.5 px-2 text-gray-500 whitespace-nowrap text-xs">
+                          {formatThaiDateTime(log.created_at)}
                         </td>
-                      )}
-                    </tr>
-                  ))
+                        <td className="py-2.5 px-2 font-medium text-gray-800">
+                          {m ? `${m.nickname} (${m.contact})` : "สมาชิกที่ถูกลบแล้ว"}
+                        </td>
+                        <td className="py-2.5 px-2 text-center">
+                          <span
+                            className={`font-bold px-2 py-0.5 rounded-full text-xs ${
+                              isPositive
+                                ? "bg-green-100 text-green-700"
+                                : "bg-red-100 text-red-700"
+                            }`}
+                          >
+                            {isPositive
+                              ? `+${log.change_amount}`
+                              : log.change_amount}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-2 text-gray-600">
+                          {log.note || "-"}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
