@@ -25,7 +25,9 @@ interface Member {
 interface RaffleEntry {
   id: string;
   campaign_id: string;
-  member_id: string;
+  member_id?: string | null;
+  guest_name?: string | null;
+  guest_contact?: string | null;
   purchase_amount: number;
   ticket_count: number;
   receipt_note?: string | null;
@@ -39,12 +41,25 @@ interface RaffleEntry {
   } | null;
 }
 
-function formatContact(contact: string) {
+function formatContact(contact?: string | null) {
+  if (!contact) return "-";
   const digits = contact.replace(/\D/g, "");
   if (digits.length === 10 && digits.startsWith("0")) {
     return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
   }
   return contact;
+}
+
+function getEntryName(entry: RaffleEntry) {
+  if (entry.members?.nickname) return `คุณ${entry.members.nickname}`;
+  if (entry.guest_name) return entry.guest_name;
+  return "ไม่ระบุชื่อ";
+}
+
+function getEntryContact(entry: RaffleEntry) {
+  if (entry.members?.contact) return formatContact(entry.members.contact);
+  if (entry.guest_contact) return formatContact(entry.guest_contact);
+  return "ลูกค้าทั่วไป (ไม่มีเบอร์)";
 }
 
 function formatThaiDateTime(dateStr?: string | null) {
@@ -72,6 +87,9 @@ export default function AdminRafflePage() {
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
+  // เปิด/ปิดกล่องประวัติรอบที่ผ่านมา
+  const [showHistory, setShowHistory] = useState(false);
+
   // ฟอร์มสร้าง/แก้ไขรอบจับฉลาก
   const [showCampaignForm, setShowCampaignForm] = useState(false);
   const [editingCampaignId, setEditingCampaignId] = useState<string | null>(
@@ -84,9 +102,12 @@ export default function AdminRafflePage() {
   const [campEndDate, setCampEndDate] = useState("");
   const [savingCampaign, setSavingCampaign] = useState(false);
 
-  // ฟอร์มเพิ่มสิทธิ์ให้ลูกค้า
+  // ฟอร์มเพิ่มสิทธิ์ให้ลูกค้า (รองรับทั้งสมาชิก และลูกค้าไม่มีมือถือ)
+  const [entryMode, setEntryMode] = useState<"member" | "guest">("member");
   const [memberSearch, setMemberSearch] = useState("");
   const [selectedMemberId, setSelectedMemberId] = useState("");
+  const [guestName, setGuestName] = useState("");
+  const [guestContact, setGuestContact] = useState("");
   const [purchaseAmount, setPurchaseAmount] = useState("100");
   const [receiptNote, setReceiptNote] = useState("");
   const [savingEntry, setSavingEntry] = useState(false);
@@ -96,12 +117,20 @@ export default function AdminRafflePage() {
   const [rollingName, setRollingName] = useState<string>("");
   const [lastWinner, setLastWinner] = useState<RaffleEntry | null>(null);
 
+  const activeCampaigns = useMemo(
+    () => campaigns.filter((c) => c.status === "open"),
+    [campaigns]
+  );
+  const pastCampaigns = useMemo(
+    () => campaigns.filter((c) => c.status !== "open"),
+    [campaigns]
+  );
+
   const selectedCampaign = useMemo(
     () => campaigns.find((c) => c.id === selectedCampaignId) || null,
     [campaigns, selectedCampaignId]
   );
 
-  // โหลดข้อมูลเริ่มต้น
   const loadInitialData = async () => {
     setLoading(true);
     setError("");
@@ -127,9 +156,11 @@ export default function AdminRafflePage() {
     if (campRes.error) {
       setError(`โหลดรอบจับฉลากไม่สำเร็จ: ${campRes.error.message}`);
     } else if (campRes.data) {
-      setCampaigns(campRes.data as Campaign[]);
-      if (!selectedCampaignId && campRes.data.length > 0) {
-        setSelectedCampaignId(campRes.data[0].id);
+      const list = campRes.data as Campaign[];
+      setCampaigns(list);
+      if (!selectedCampaignId && list.length > 0) {
+        const firstOpen = list.find((c) => c.status === "open");
+        setSelectedCampaignId(firstOpen ? firstOpen.id : list[0].id);
       }
     }
 
@@ -145,7 +176,6 @@ export default function AdminRafflePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // โหลดรายชื่อสิทธิ์เมื่อเปลี่ยนรอบจับฉลาก
   const fetchEntries = async (campaignId: string) => {
     if (!campaignId) {
       setEntries([]);
@@ -177,7 +207,6 @@ export default function AdminRafflePage() {
     setTimeout(() => setSuccessMsg(""), 3500);
   };
 
-  // เปิดฟอร์มสร้างรอบใหม่
   const openCreateCampaign = () => {
     setEditingCampaignId(null);
     setCampTitle("");
@@ -188,7 +217,6 @@ export default function AdminRafflePage() {
     setShowCampaignForm(true);
   };
 
-  // เปิดฟอร์มแก้ไขรอบเดิม
   const openEditCampaign = (c: Campaign) => {
     setEditingCampaignId(c.id);
     setCampTitle(c.title);
@@ -199,7 +227,6 @@ export default function AdminRafflePage() {
     setShowCampaignForm(true);
   };
 
-  // บันทึกรอบจับฉลาก
   const handleSaveCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -249,11 +276,18 @@ export default function AdminRafflePage() {
     }
   };
 
-  // เปลี่ยนสถานะรอบ (open / closed / drawn)
   const handleUpdateCampaignStatus = async (
     id: string,
-    status: "open" | "drawn" | "closed"
+    status: "open" | "drawn" | "closed",
+    title?: string
   ) => {
+    if (status === "drawn" || status === "closed") {
+      const ok = confirm(
+        `ต้องการปิดรอบ "${title || ""}" และย้ายไปเก็บในประวัติใช่หรือไม่?\n(รอบนี้จะไม่แสดงในหน้าลูกค้า แต่ข้อมูลและผู้โชคดียังเก็บไว้ครบ)`
+      );
+      if (!ok) return;
+    }
+
     const { error: err } = await supabase
       .from("raffle_campaigns")
       .update({ status })
@@ -262,15 +296,18 @@ export default function AdminRafflePage() {
       setError(err.message);
     } else {
       await loadInitialData();
-      showSuccess("อัปเดตสถานะรอบแล้ว");
+      showSuccess(
+        status === "open"
+          ? "เปิดรับสิทธิ์รอบนี้เรียบร้อย"
+          : "ปิดรอบและย้ายเก็บเข้าประวัติเรียบร้อย"
+      );
     }
   };
 
-  // ลบรอบจับฉลาก
   const handleDeleteCampaign = async (id: string, title: string) => {
     if (
       !confirm(
-        `ต้องการลบรอบ "${title}" และรายชื่อสิทธิ์ทั้งหมดในรอบนี้ใช่หรือไม่?`
+        `ต้องการลบรอบ "${title}" และรายชื่อสิทธิ์ทั้งหมดในรอบนี้ใช่หรือไม่? (ไม่สามารถกู้คืนได้)`
       )
     )
       return;
@@ -288,7 +325,6 @@ export default function AdminRafflePage() {
     }
   };
 
-  // คำนวณสิทธิ์ที่จะได้จากยอดซื้อ
   const calculatedTickets = useMemo(() => {
     if (!selectedCampaign) return 0;
     const amt = parseInt(purchaseAmount, 10) || 0;
@@ -296,7 +332,6 @@ export default function AdminRafflePage() {
     return Math.floor(amt / selectedCampaign.min_amount);
   }, [purchaseAmount, selectedCampaign]);
 
-  // กรองรายชื่อสมาชิกในช่องค้นหา
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
     if (!q) return members.slice(0, 30);
@@ -309,14 +344,18 @@ export default function AdminRafflePage() {
       .slice(0, 30);
   }, [members, memberSearch]);
 
-  // บันทึกสิทธิ์ให้ลูกค้า
   const handleAddEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     if (!selectedCampaign) return;
 
-    if (!selectedMemberId) {
-      setError("กรุณาเลือกลูกค้าก่อนครับ");
+    if (entryMode === "member" && !selectedMemberId) {
+      setError("กรุณาเลือกลูกค้าสมาชิกก่อนครับ");
+      return;
+    }
+
+    if (entryMode === "guest" && !guestName.trim()) {
+      setError("กรุณากรอกชื่อลูกค้า (เช่น ป้าแดง, น้องบีม)");
       return;
     }
 
@@ -330,18 +369,40 @@ export default function AdminRafflePage() {
 
     setSavingEntry(true);
     try {
-      const { error: err } = await supabase.from("raffle_entries").insert({
-        campaign_id: selectedCampaign.id,
-        member_id: selectedMemberId,
-        purchase_amount: amt,
-        ticket_count: calculatedTickets,
-        receipt_note: receiptNote.trim() || null,
-        created_by_email: userEmail || null,
-      });
+      const payload =
+        entryMode === "member"
+          ? {
+              campaign_id: selectedCampaign.id,
+              member_id: selectedMemberId,
+              guest_name: null,
+              guest_contact: null,
+              purchase_amount: amt,
+              ticket_count: calculatedTickets,
+              receipt_note: receiptNote.trim() || null,
+              created_by_email: userEmail || null,
+            }
+          : {
+              campaign_id: selectedCampaign.id,
+              member_id: null,
+              guest_name: guestName.trim(),
+              guest_contact: guestContact.trim() || null,
+              purchase_amount: amt,
+              ticket_count: calculatedTickets,
+              receipt_note: receiptNote.trim() || null,
+              created_by_email: userEmail || null,
+            };
+
+     const { error: err } = await supabase
+        .from("raffle_entries")
+        .insert(payload as Record<string, unknown>);
       if (err) throw err;
 
       setPurchaseAmount(String(selectedCampaign.min_amount));
       setReceiptNote("");
+      if (entryMode === "guest") {
+        setGuestName("");
+        setGuestContact("");
+      }
       await fetchEntries(selectedCampaign.id);
       showSuccess(`เพิ่ม ${calculatedTickets} สิทธิ์ให้ลูกค้าเรียบร้อย!`);
     } catch (err: unknown) {
@@ -353,7 +414,6 @@ export default function AdminRafflePage() {
     }
   };
 
-  // ลบรายการสิทธิ์ที่กรอกผิด
   const handleDeleteEntry = async (entryId: string) => {
     if (!confirm("ต้องการลบรายการสิทธิ์นี้ใช่หรือไม่?")) return;
     const { error: err } = await supabase
@@ -368,7 +428,56 @@ export default function AdminRafflePage() {
     }
   };
 
-  // สร้างกล่องสุ่มตามจำนวนสิทธิ์ (ไม่รวมรายการที่เคยชนะแล้ว)
+  const handleResetWinners = async () => {
+    if (!selectedCampaign) return;
+    if (
+      !confirm(
+        `ต้องการรีเซ็ตผลการสุ่มทั้งหมดในรอบ "${selectedCampaign.title}" ให้กลับเป็น "รอสุ่ม" ใช่หรือไม่?\n(รายชื่อและสิทธิ์ลูกค้ายังอยู่ครบ)`
+      )
+    )
+      return;
+
+    setError("");
+    const { error: err } = await supabase
+      .from("raffle_entries")
+      .update({ is_winner: false, won_at: null })
+      .eq("campaign_id", selectedCampaign.id);
+
+    if (err) {
+      setError(`รีเซ็ตผลการสุ่มไม่สำเร็จ: ${err.message}`);
+    } else {
+      setLastWinner(null);
+      setRollingName("");
+      await fetchEntries(selectedCampaign.id);
+      showSuccess("รีเซ็ตผลการสุ่มเรียบร้อยแล้ว");
+    }
+  };
+
+  const handleClearAllEntries = async () => {
+    if (!selectedCampaign) return;
+    if (
+      !confirm(
+        `⚠️ ต้องการ "ล้างรายชื่อและสิทธิ์ทั้งหมด" (${entries.length} รายการ) ในรอบ "${selectedCampaign.title}" ใช่หรือไม่?\n(ไม่สามารถกู้คืนได้)`
+      )
+    )
+      return;
+
+    setError("");
+    const { error: err } = await supabase
+      .from("raffle_entries")
+      .delete()
+      .eq("campaign_id", selectedCampaign.id);
+
+    if (err) {
+      setError(`ล้างรายชื่อไม่สำเร็จ: ${err.message}`);
+    } else {
+      setLastWinner(null);
+      setRollingName("");
+      await fetchEntries(selectedCampaign.id);
+      showSuccess("ล้างรายชื่อทั้งหมดในรอบนี้เรียบร้อยแล้ว");
+    }
+  };
+
   const poolStats = useMemo(() => {
     const eligibleEntries = entries.filter((e) => !e.is_winner);
     const totalTickets = entries.reduce((sum, e) => sum + e.ticket_count, 0);
@@ -380,7 +489,6 @@ export default function AdminRafflePage() {
     return { eligibleEntries, totalTickets, eligibleTickets, winners };
   }, [entries]);
 
-  // กดสุ่มผู้โชคดี!
   const handleDrawWinner = async () => {
     if (!selectedCampaign) return;
     const pool: RaffleEntry[] = [];
@@ -399,28 +507,20 @@ export default function AdminRafflePage() {
     setIsDrawing(true);
     setLastWinner(null);
 
-    // แอนิเมชันหมุนชื่อประมาณ 2.5 วินาที
     let ticks = 0;
     const maxTicks = 25;
     const timer = setInterval(async () => {
       const rand = pool[Math.floor(Math.random() * pool.length)];
-      setRollingName(
-        `คุณ${rand.members?.nickname || "ไม่ระบุ"} (${formatContact(
-          rand.members?.contact || ""
-        )})`
-      );
+      setRollingName(`${getEntryName(rand)} (${getEntryContact(rand)})`);
       ticks++;
 
       if (ticks >= maxTicks) {
         clearInterval(timer);
         const winner = pool[Math.floor(Math.random() * pool.length)];
-        setRollingName(
-          `🎉 คุณ${winner.members?.nickname || "ไม่ระบุ"} 🎉`
-        );
+        setRollingName(`🎉 ${getEntryName(winner)} 🎉`);
         setLastWinner(winner);
         setIsDrawing(false);
 
-        // บันทึกผลผู้ชนะลงฐานข้อมูล
         const { error: err } = await supabase
           .from("raffle_entries")
           .update({
@@ -448,7 +548,7 @@ export default function AdminRafflePage() {
               🎉 ระบบจับฉลากชิงโชค
             </h1>
             <p className="text-sm text-gray-500 mt-0.5">
-              เก็บสิทธิ์ตามยอดซื้อ (แยกจากระบบสะสมแต้ม) และสุ่มผู้โชคดี
+              เก็บสิทธิ์ตามยอดซื้อ (รองรับทั้งสมาชิกและลูกค้าไม่มีมือถือ)
             </p>
           </div>
           <Link
@@ -470,11 +570,11 @@ export default function AdminRafflePage() {
           </div>
         )}
 
-        {/* ส่วนจัดการรอบจับฉลาก */}
+        {/* ส่วนจัดการรอบจับฉลาก (เฉพาะรอบที่กำลังเปิดอยู่) */}
         <div className="bg-white rounded-3xl shadow-sm border border-orange-100 p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-bold text-gray-800">
-              1. เลือกหรือสร้างรอบจับฉลาก
+              1. รอบจับฉลากที่เปิดรับสิทธิ์ ({activeCampaigns.length})
             </h2>
             <button
               onClick={openCreateCampaign}
@@ -575,13 +675,14 @@ export default function AdminRafflePage() {
 
           {loading ? (
             <p className="text-sm text-gray-400">กำลังโหลดข้อมูล...</p>
-          ) : campaigns.length === 0 ? (
+          ) : activeCampaigns.length === 0 ? (
             <div className="text-center py-8 text-gray-400 text-sm border-2 border-dashed border-gray-200 rounded-2xl">
-              ยังไม่มีรอบจับฉลาก กดปุ่ม <b>+ สร้างรอบจับฉลากใหม่</b> เพื่อเริ่มต้นครับ
+              ยังไม่มีรอบที่เปิดรับสิทธิ์ กดปุ่ม{" "}
+              <b>+ สร้างรอบจับฉลากใหม่</b> เพื่อเริ่มต้นครับ
             </div>
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {campaigns.map((c) => {
+              {activeCampaigns.map((c) => {
                 const isSelected = c.id === selectedCampaignId;
                 return (
                   <div
@@ -597,20 +698,8 @@ export default function AdminRafflePage() {
                       <h3 className="font-bold text-gray-800 text-sm">
                         {c.title}
                       </h3>
-                      <span
-                        className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          c.status === "open"
-                            ? "bg-green-100 text-green-700"
-                            : c.status === "drawn"
-                            ? "bg-purple-100 text-purple-700"
-                            : "bg-gray-200 text-gray-600"
-                        }`}
-                      >
-                        {c.status === "open"
-                          ? "เปิดรับสิทธิ์"
-                          : c.status === "drawn"
-                          ? "จับรางวัลแล้ว"
-                          : "ปิดรอบ"}
+                      <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700">
+                        เปิดรับสิทธิ์
                       </span>
                     </div>
                     <p className="text-xs text-gray-600 line-clamp-2">
@@ -620,7 +709,7 @@ export default function AdminRafflePage() {
                       ทุกๆ {c.min_amount} บาท = 1 สิทธิ์
                     </p>
                     <div
-                      className="flex items-center gap-2 pt-1"
+                      className="flex flex-wrap items-center gap-2 pt-1"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
@@ -630,25 +719,14 @@ export default function AdminRafflePage() {
                         แก้ไข
                       </button>
                       <span className="text-gray-300">|</span>
-                      {c.status === "open" ? (
-                        <button
-                          onClick={() =>
-                            handleUpdateCampaignStatus(c.id, "closed")
-                          }
-                          className="text-[11px] text-gray-600 hover:underline cursor-pointer"
-                        >
-                          ปิดรอบ
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() =>
-                            handleUpdateCampaignStatus(c.id, "open")
-                          }
-                          className="text-[11px] text-green-600 hover:underline cursor-pointer"
-                        >
-                          เปิดรับสิทธิ์
-                        </button>
-                      )}
+                      <button
+                        onClick={() =>
+                          handleUpdateCampaignStatus(c.id, "drawn", c.title)
+                        }
+                        className="text-[11px] font-semibold text-purple-600 hover:underline cursor-pointer"
+                      >
+                        ✅ ปิดรอบเก็บเข้าประวัติ
+                      </button>
                       <span className="text-gray-300">|</span>
                       <button
                         onClick={() => handleDeleteCampaign(c.id, c.title)}
@@ -668,34 +746,103 @@ export default function AdminRafflePage() {
           <div className="grid lg:grid-cols-2 gap-6">
             {/* ฝั่งซ้าย: เพิ่มสิทธิ์ให้ลูกค้า */}
             <div className="bg-white rounded-3xl shadow-sm border border-orange-100 p-5 sm:p-6 space-y-4">
-              <h2 className="text-lg font-bold text-gray-800">
-                2. เพิ่มสิทธิ์ให้ลูกค้า
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-gray-800">
+                  2. เพิ่มสิทธิ์ให้ลูกค้า
+                </h2>
+                {selectedCampaign.status !== "open" && (
+                  <span className="text-[11px] font-bold bg-purple-100 text-purple-700 px-2.5 py-0.5 rounded-full">
+                    กำลังดูประวัติ
+                  </span>
+                )}
+              </div>
+
+              {/* แท็บสลับ สมาชิก vs ลูกค้าไม่มีมือถือ */}
+              <div className="grid grid-cols-2 bg-gray-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEntryMode("member");
+                    setError("");
+                  }}
+                  className={`py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                    entryMode === "member"
+                      ? "bg-white text-orange-600 shadow-sm"
+                      : "text-gray-500 hover:text-gray-700"
+                  }`}
+                >
+                  📱 สมาชิกที่มีเบอร์
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEntryMode("guest");
+                    setError("");
+                  }}
+                  className={`py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                    entryMode === "guest"
+                      ? "bg-white text-orange-600 shadow-sm"
+                      : "text-gray-500 hover:text-gray-700"
+                  }`}
+                >
+                  ✍️ กรอกชื่อเอง (ไม่มีมือถือ)
+                </button>
+              </div>
+
               <form onSubmit={handleAddEntry} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">
-                    ค้นหาและเลือกลูกค้า (จากรายชื่อสมาชิก)
-                  </label>
-                  <input
-                    type="text"
-                    value={memberSearch}
-                    onChange={(e) => setMemberSearch(e.target.value)}
-                    placeholder="พิมพ์ชื่อเล่น หรือเบอร์โทร..."
-                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm mb-2"
-                  />
-                  <select
-                    value={selectedMemberId}
-                    onChange={(e) => setSelectedMemberId(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
-                  >
-                    <option value="">-- เลือกลูกค้า --</option>
-                    {filteredMembers.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        คุณ{m.nickname} ({formatContact(m.contact)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {entryMode === "member" ? (
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      ค้นหาและเลือกลูกค้า (จากรายชื่อสมาชิก)
+                    </label>
+                    <input
+                      type="text"
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                      placeholder="พิมพ์ชื่อเล่น หรือเบอร์โทร..."
+                      className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm mb-2"
+                    />
+                    <select
+                      value={selectedMemberId}
+                      onChange={(e) => setSelectedMemberId(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
+                    >
+                      <option value="">-- เลือกลูกค้า --</option>
+                      {filteredMembers.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          คุณ{m.nickname} ({formatContact(m.contact)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 bg-orange-50/50 border border-orange-200/70 rounded-2xl p-3">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-700 mb-1">
+                        ชื่อลูกค้า / ชื่อเล่น *
+                      </label>
+                      <input
+                        type="text"
+                        value={guestName}
+                        onChange={(e) => setGuestName(e.target.value)}
+                        placeholder="เช่น ป้าแดง บ้านใกล้, น้องบีม"
+                        className="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-700 mb-1">
+                        เบอร์โทร / ช่องทางติดต่อ (เว้นว่างได้)
+                      </label>
+                      <input
+                        type="text"
+                        value={guestContact}
+                        onChange={(e) => setGuestContact(e.target.value)}
+                        placeholder="เช่น 081-xxx-xxxx หรือเว้นว่างไว้"
+                        className="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white text-sm"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -748,9 +895,19 @@ export default function AdminRafflePage() {
             {/* ฝั่งขวา: กล่องสุ่มผู้โชคดี */}
             <div className="bg-white rounded-3xl shadow-sm border border-orange-100 p-5 sm:p-6 flex flex-col justify-between space-y-4">
               <div className="space-y-3">
-                <h2 className="text-lg font-bold text-gray-800">
-                  3. สุ่มผู้โชคดี
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-gray-800">
+                    3. สุ่มผู้โชคดี
+                  </h2>
+                  {poolStats.winners.length > 0 && (
+                    <button
+                      onClick={handleResetWinners}
+                      className="text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-1 rounded-xl cursor-pointer transition"
+                    >
+                      🔄 รีเซ็ตผลการสุ่ม
+                    </button>
+                  )}
+                </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="bg-gray-50 rounded-2xl p-3">
                     <p className="text-[11px] text-gray-500">สิทธิ์รวมทั้งหมด</p>
@@ -781,13 +938,14 @@ export default function AdminRafflePage() {
                       <p className="text-2xl font-extrabold">{rollingName}</p>
                       {lastWinner && !isDrawing && (
                         <p className="text-xs mt-1 bg-white/20 px-3 py-1 rounded-full">
-                          เบอร์โทร: {formatContact(lastWinner.members?.contact || "")}
+                          ติดต่อ: {getEntryContact(lastWinner)}
                         </p>
                       )}
                     </>
                   ) : (
                     <p className="text-sm opacity-90">
-                      กดปุ่มด้านล่างเพื่อเริ่มสุ่มผู้โชคดีจาก {poolStats.eligibleTickets} สิทธิ์
+                      กดปุ่มด้านล่างเพื่อเริ่มสุ่มผู้โชคดีจาก{" "}
+                      {poolStats.eligibleTickets} สิทธิ์
                     </p>
                   )}
                 </div>
@@ -807,9 +965,20 @@ export default function AdminRafflePage() {
         {/* ตารางรายชื่อผู้มีสิทธิ์ในรอบนี้ */}
         {selectedCampaign && (
           <div className="bg-white rounded-3xl shadow-sm border border-orange-100 p-5 sm:p-6 space-y-4">
-            <h2 className="text-lg font-bold text-gray-800">
-              รายชื่อผู้เข้าร่วมรอบ &quot;{selectedCampaign.title}&quot; ({entries.length} รายการ)
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-gray-800">
+                รายชื่อผู้เข้าร่วมรอบ &quot;{selectedCampaign.title}&quot; (
+                {entries.length} รายการ)
+              </h2>
+              {entries.length > 0 && (
+                <button
+                  onClick={handleClearAllEntries}
+                  className="text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 px-3 py-1.5 rounded-xl cursor-pointer transition"
+                >
+                  🗑️ ล้างรายชื่อทั้งหมดในรอบนี้
+                </button>
+              )}
+            </div>
             {entries.length === 0 ? (
               <p className="text-sm text-gray-400 text-center py-6">
                 ยังไม่มีรายชื่อในรอบนี้
@@ -820,7 +989,7 @@ export default function AdminRafflePage() {
                   <thead>
                     <tr className="border-b border-gray-200 text-gray-500 text-xs">
                       <th className="py-2.5 pr-3">ลูกค้า</th>
-                      <th className="py-2.5 px-3">เบอร์ / อีเมล</th>
+                      <th className="py-2.5 px-3">เบอร์ / ช่องทางติดต่อ</th>
                       <th className="py-2.5 px-3 text-right">ยอดซื้อ</th>
                       <th className="py-2.5 px-3 text-center">สิทธิ์ที่ได้</th>
                       <th className="py-2.5 px-3">หมายเหตุ</th>
@@ -835,10 +1004,15 @@ export default function AdminRafflePage() {
                         className={entry.is_winner ? "bg-purple-50/70" : ""}
                       >
                         <td className="py-3 pr-3 font-semibold text-gray-800">
-                          คุณ{entry.members?.nickname || "-"}
+                          {getEntryName(entry)}
+                          {!entry.member_id && (
+                            <span className="ml-1.5 inline-block text-[10px] font-medium bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">
+                              ไม่มีมือถือ
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-3 text-gray-600">
-                          {formatContact(entry.members?.contact || "-")}
+                          {getEntryContact(entry)}
                         </td>
                         <td className="py-3 px-3 text-right text-gray-700">
                           {entry.purchase_amount.toLocaleString()} บ.
@@ -881,6 +1055,86 @@ export default function AdminRafflePage() {
             )}
           </div>
         )}
+
+        {/* ประวัติรอบจับฉลากที่ผ่านมา (พับเก็บได้) */}
+        <div className="bg-white rounded-3xl shadow-sm border border-gray-200 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowHistory((prev) => !prev)}
+            className="w-full p-5 flex items-center justify-between text-left hover:bg-gray-50 transition cursor-pointer"
+          >
+            <div>
+              <h2 className="text-base font-bold text-gray-800 flex items-center gap-2">
+                📜 ประวัติรอบจับฉลากที่ผ่านมา ({pastCampaigns.length} รอบ)
+              </h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                กดเพื่อ{showHistory ? "ซ่อน" : "ขยายดู"}รอบที่ปิดหรือจับรางวัลไปแล้ว
+              </p>
+            </div>
+            <span className="text-xs font-semibold bg-gray-100 text-gray-600 px-3 py-1.5 rounded-xl">
+              {showHistory ? "ซ่อน ▲" : "ขยายดู ▼"}
+            </span>
+          </button>
+
+          {showHistory && (
+            <div className="px-5 pb-5 border-t border-gray-100 pt-4">
+              {pastCampaigns.length === 0 ? (
+                <p className="text-sm text-gray-400 text-center py-4">
+                  ยังไม่มีประวัติรอบที่ปิดไปแล้ว
+                </p>
+              ) : (
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {pastCampaigns.map((c) => {
+                    const isSelected = c.id === selectedCampaignId;
+                    return (
+                      <div
+                        key={c.id}
+                        onClick={() => setSelectedCampaignId(c.id)}
+                        className={`rounded-2xl border p-4 cursor-pointer transition space-y-2 ${
+                          isSelected
+                            ? "border-purple-500 bg-purple-50/70 ring-2 ring-purple-200"
+                            : "border-gray-200 hover:border-purple-300 bg-gray-50/50"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="font-bold text-gray-800 text-sm">
+                            {c.title}
+                          </h3>
+                          <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">
+                            {c.status === "drawn" ? "จับรางวัลแล้ว" : "ปิดรอบ"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-600 line-clamp-2">
+                          🎁 {c.prize_description}
+                        </p>
+                        <div
+                          className="flex items-center gap-2 pt-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            onClick={() =>
+                              handleUpdateCampaignStatus(c.id, "open", c.title)
+                            }
+                            className="text-[11px] text-green-600 hover:underline cursor-pointer"
+                          >
+                            เปิดรับสิทธิ์ใหม่
+                          </button>
+                          <span className="text-gray-300">|</span>
+                          <button
+                            onClick={() => handleDeleteCampaign(c.id, c.title)}
+                            className="text-[11px] text-red-500 hover:underline cursor-pointer"
+                          >
+                            ลบถาวร
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </main>
   );
