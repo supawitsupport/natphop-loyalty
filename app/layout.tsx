@@ -19,11 +19,7 @@ export const metadata: Metadata = {
     icon: "/icon.png",
     apple: "/icon.png",
   },
-  appleWebApp: {
-    capable: true,
-    title: "นัดพบชาบู",
-    statusBarStyle: "default",
-  },
+  
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

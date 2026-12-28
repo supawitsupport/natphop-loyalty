@@ -1,0 +1,17 @@
+{
+  "name": "ระบบหลังร้าน: นัดพบชาบูเสียบไม้ By ครูเต๊าะ",
+  "short_name": "หลังร้านชาบู",
+  "description": "ระบบจัดการแต้มและพนักงาน นัดพบชาบูเสียบไม้ By ครูเต๊าะ",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#FFF7ED",
+  "theme_color": "#F97316",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
