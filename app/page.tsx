@@ -3,6 +3,16 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 
+interface Reward {
+  id: string;
+  title: string;
+  description?: string | null;
+  points_required: number;
+  start_date?: string | null;
+  end_date?: string | null;
+  is_active: boolean;
+}
+
 // จัดรูปแบบเบอร์โทรเป็น 081-234-5678 (ถ้าเป็นอีเมลจะแสดงตามเดิม)
 function formatContact(contact: string) {
   const digits = contact.replace(/\D/g, "");
@@ -40,6 +50,8 @@ export default function HomePage() {
     contact: string;
   } | null>(null);
 
+  const [rewards, setRewards] = useState<Reward[]>([]);
+
   const [result, setResult] = useState<{
     nickname: string;
     contact: string;
@@ -49,7 +61,7 @@ export default function HomePage() {
     checkOnly?: boolean;
   } | null>(null);
 
-  // โหลดข้อมูลล่าสุดที่เคยสแกนจากเครื่องลูกค้า
+  // โหลดข้อมูลล่าสุดที่เคยสแกนจากเครื่องลูกค้า + ดึงรายการของรางวัลที่เปิดใช้งาน
   useEffect(() => {
     const raw = localStorage.getItem("natphop_last_member");
     if (raw) {
@@ -63,6 +75,26 @@ export default function HomePage() {
         // ข้ามหากข้อมูลเสีย
       }
     }
+
+    const fetchActiveRewards = async () => {
+      const today = new Date().toISOString().split("T")[0];
+      const { data } = await supabase
+        .from("rewards")
+        .select("*")
+        .eq("is_active", true)
+        .order("points_required", { ascending: true });
+
+      if (data) {
+        const validRewards = data.filter((r: Reward) => {
+          const started = !r.start_date || r.start_date <= today;
+          const notExpired = !r.end_date || r.end_date >= today;
+          return started && notExpired;
+        });
+        setRewards(validRewards);
+      }
+    };
+
+    fetchActiveRewards();
   }, []);
 
   // บันทึกข้อมูลลูกค้าลงเครื่องสำหรับกดกลับมาเช็คแต้มได้ทันที
@@ -279,13 +311,9 @@ export default function HomePage() {
     }
   };
 
-  // คำนวณสิทธิ์แลกฟรีและเศษแต้มสำหรับแถบความคืบหน้า
-  const redeemableCount = result ? Math.floor(result.points / 10) : 0;
-  const remainingPoints = result ? result.points % 10 : 0;
-  const progressPercent = result
-    ? result.points >= 10 && remainingPoints === 0
-      ? 100
-      : (remainingPoints / 10) * 100
+  // นับจำนวนของรางวัลที่ลูกค้าแลกได้ในตอนนี้
+  const eligibleRewardsCount = result
+    ? rewards.filter((r) => result.points >= r.points_required).length
     : 0;
 
   return (
@@ -346,41 +374,68 @@ export default function HomePage() {
                 {result.points}{" "}
                 <span className="text-base font-medium text-gray-600">แต้ม</span>
               </p>
-
-              <div className="w-full bg-orange-200 rounded-full h-2.5 mt-4 overflow-hidden">
-                <div
-                  className="bg-orange-500 h-2.5 rounded-full transition-all"
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
-
-              <p className="text-xs text-gray-600 mt-3 leading-relaxed">
-                {redeemableCount > 0 ? (
-                  remainingPoints === 0 ? (
-                    <>
-                      🎉 ยินดีด้วย! คุณแลกฟรีได้{" "}
-                      <span className="font-bold text-orange-600">
-                        {redeemableCount} ครั้ง
-                      </span>
-                      <br />
-                      แจ้งหน้าร้านเพื่อใช้สิทธิ์ได้เลยครับ
-                    </>
-                  ) : (
-                    <>
-                      🎉 แลกฟรีได้{" "}
-                      <span className="font-bold text-orange-600">
-                        {redeemableCount} ครั้ง
-                      </span>
-                      <br />
-                      เหลือเศษสะสม {remainingPoints} แต้ม (อีก{" "}
-                      {10 - remainingPoints} แต้มครบครั้งถัดไป)
-                    </>
-                  )
-                ) : (
-                  `สะสมอีก ${10 - result.points} แต้ม รับสิทธิ์แลกฟรี!`
-                )}
-              </p>
+              {eligibleRewardsCount > 0 ? (
+                <p className="text-xs text-green-700 font-medium mt-2">
+                  🎉 คุณมีสิทธิ์แลกของรางวัลได้{" "}
+                  <span className="font-bold">{eligibleRewardsCount} รายการ</span>{" "}
+                  แจ้งหน้าร้านเพื่อใช้สิทธิ์ได้เลยครับ!
+                </p>
+              ) : (
+                <p className="text-xs text-gray-500 mt-2">
+                  สะสมแต้มเพิ่มเพื่อรับของรางวัลสุดคุ้มจากทางร้านนะครับ
+                </p>
+              )}
             </div>
+
+            {/* รายการของรางวัลและโปรโมชันที่ลูกค้าแลกได้ */}
+            {rewards.length > 0 && (
+              <div className="text-left space-y-2.5 pt-1">
+                <h3 className="text-sm font-bold text-gray-800 flex items-center gap-1.5">
+                  🎁 ของรางวัล & โปรโมชัน
+                </h3>
+                <div className="space-y-2">
+                  {rewards.map((reward) => {
+                    const canRedeem = result.points >= reward.points_required;
+                    const needMore = reward.points_required - result.points;
+                    return (
+                      <div
+                        key={reward.id}
+                        className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
+                          canRedeem
+                            ? "bg-green-50 border-green-200"
+                            : "bg-gray-50 border-gray-200"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-gray-800 truncate">
+                            {reward.title}
+                          </p>
+                          {reward.description && (
+                            <p className="text-xs text-gray-500 truncate mt-0.5">
+                              {reward.description}
+                            </p>
+                          )}
+                          <p className="text-xs font-semibold text-orange-600 mt-1">
+                            ใช้ {reward.points_required} แต้ม
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          {canRedeem ? (
+                            <span className="inline-block bg-green-600 text-white text-xs font-bold px-2.5 py-1 rounded-full">
+                              แลกได้แล้ว!
+                            </span>
+                          ) : (
+                            <span className="inline-block bg-gray-200 text-gray-600 text-xs font-medium px-2.5 py-1 rounded-full">
+                              ขาด {needMore} แต้ม
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <button
               onClick={() => {
