@@ -250,7 +250,7 @@ export default function AdminPage() {
     }
 
     const channel = supabase
-      .channel("admin-point-logs")
+      .channel("admin-realtime")
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "point_logs" },
@@ -262,6 +262,20 @@ export default function AdminPage() {
           setTimeout(() => setLatestAlert(null), 5000);
           if (soundEnabled) {
             playNotificationSound();
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "admin_users" },
+        (payload) => {
+          if (role === "admin") {
+            fetchTeam();
+            const newEmail = payload.new?.email || "พนักงานใหม่";
+            setLatestAlert(`👤 มีพนักงานลงทะเบียนรออนุมัติ: ${newEmail}`);
+            if (soundEnabled) {
+              playNotificationSound();
+            }
           }
         }
       )
@@ -512,6 +526,7 @@ export default function AdminPage() {
   });
 
   const totalPoints = members.reduce((sum, m) => sum + (m.points || 0), 0);
+  const pendingCount = team.filter((t) => t.role === "pending").length;
 
   if (authLoading) {
     return (
@@ -618,12 +633,21 @@ export default function AdminPage() {
           </div>
         )}
 
+        {/* แถบเตือนพนักงานลงทะเบียนใหม่รออนุมัติ (แสดงเฉพาะ Admin) */}
+        {isAdmin && pendingCount > 0 && (
+          <div className="bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-2xl shadow-sm flex items-center justify-between gap-2 text-sm">
+            <span className="font-semibold">
+              ⏳ มีพนักงานลงทะเบียนรออนุมัติสิทธิ์ {pendingCount} คน (เลื่อนลงไปกดอนุมัติที่ส่วนจัดการทีมงานได้เลย)
+            </span>
+          </div>
+        )}
+
         {/* ส่วนหัว (Header) */}
         <div className="bg-white rounded-2xl shadow p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-lg sm:text-2xl font-bold text-gray-800 leading-tight">
-                🍢 หลังบ้าน: ร้าน : นัดพบชาบูเสียบไม้ By ครูเต๊าะ
+                🍢 ระบบหลังร้าน: นัดพบชาบูเสียบไม้ By ครูเต๊าะ
               </h1>
               <span
                 className={`text-xs font-bold px-2.5 py-0.5 rounded-full whitespace-nowrap ${
@@ -1106,9 +1130,16 @@ export default function AdminPage() {
         {isAdmin && (
           <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
             <div className="flex items-center justify-between gap-2 mb-4">
-              <h2 className="text-base sm:text-lg font-bold text-gray-800">
-                👥 จัดการทีมงานและสิทธิ์
-              </h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base sm:text-lg font-bold text-gray-800">
+                  👥 จัดการทีมงานและสิทธิ์
+                </h2>
+                {pendingCount > 0 && (
+                  <span className="bg-red-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+                    รออนุมัติ {pendingCount} คน
+                  </span>
+                )}
+              </div>
               <button
                 onClick={fetchTeam}
                 className="text-xs sm:text-sm font-medium text-orange-600 hover:text-orange-700 cursor-pointer whitespace-nowrap"
