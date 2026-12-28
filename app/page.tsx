@@ -13,6 +13,13 @@ interface Reward {
   is_active: boolean;
 }
 
+interface RedemptionRecord {
+  id: string;
+  reward_title: string;
+  points_used: number;
+  created_at: string;
+}
+
 // จัดรูปแบบเบอร์โทรเป็น 081-234-5678 (ถ้าเป็นอีเมลจะแสดงตามเดิม)
 function formatContact(contact: string) {
   const digits = contact.replace(/\D/g, "");
@@ -36,6 +43,21 @@ function maskContact(contact: string) {
   return contact;
 }
 
+function formatThaiDateTime(dateStr?: string | null) {
+  if (!dateStr) return "-";
+  const date = new Date(dateStr);
+  if (isNaN(date.getTime())) return "-";
+  return (
+    date.toLocaleString("th-TH", {
+      day: "2-digit",
+      month: "short",
+      year: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }) + " น."
+  );
+}
+
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"earn" | "check">("earn");
 
@@ -51,6 +73,9 @@ export default function HomePage() {
   } | null>(null);
 
   const [rewards, setRewards] = useState<Reward[]>([]);
+  const [redemptionHistory, setRedemptionHistory] = useState<
+    RedemptionRecord[]
+  >([]);
 
   const [result, setResult] = useState<{
     nickname: string;
@@ -97,6 +122,22 @@ export default function HomePage() {
     fetchActiveRewards();
   }, []);
 
+  // ดึงประวัติการแลกของรางวัลของสมาชิกคนนั้น
+  const fetchRedemptionHistory = async (memberId: string) => {
+    const { data, error: histError } = await supabase
+      .from("redemptions")
+      .select("id, reward_title, points_used, created_at")
+      .eq("member_id", memberId)
+      .order("created_at", { ascending: false })
+      .limit(20);
+
+    if (!histError && data) {
+      setRedemptionHistory(data as RedemptionRecord[]);
+    } else {
+      setRedemptionHistory([]);
+    }
+  };
+
   // บันทึกข้อมูลลูกค้าลงเครื่องสำหรับกดกลับมาเช็คแต้มได้ทันที
   const saveMemberToDevice = (name: string, normalizedContact: string) => {
     const payload = { nickname: name, contact: normalizedContact };
@@ -109,6 +150,7 @@ export default function HomePage() {
   const handleCheckPoints = async (targetContact?: string) => {
     setError("");
     setResult(null);
+    setRedemptionHistory([]);
 
     const rawContact = (targetContact ?? checkContact).trim();
     if (!rawContact) {
@@ -133,7 +175,7 @@ export default function HomePage() {
     try {
       const { data: existingMember, error: fetchError } = await supabase
         .from("members")
-        .select("nickname, contact, points")
+        .select("id, nickname, contact, points")
         .eq("contact", normalizedContact)
         .maybeSingle();
 
@@ -142,6 +184,7 @@ export default function HomePage() {
       if (!existingMember) {
         setError("ไม่พบข้อมูลสมาชิก กรุณาตรวจสอบเบอร์มือถือหรืออีเมลอีกครั้งครับ");
       } else {
+        await fetchRedemptionHistory(existingMember.id);
         setResult({
           nickname: existingMember.nickname,
           contact: existingMember.contact,
@@ -162,6 +205,7 @@ export default function HomePage() {
     e.preventDefault();
     setError("");
     setResult(null);
+    setRedemptionHistory([]);
 
     const cleanNickname = nickname.trim();
     const rawContact = contact.trim();
@@ -239,6 +283,7 @@ export default function HomePage() {
 
           if ((count ?? 0) >= dailyLimit) {
             saveMemberToDevice(existingMember.nickname, existingMember.contact);
+            await fetchRedemptionHistory(existingMember.id);
             setResult({
               nickname: existingMember.nickname,
               contact: existingMember.contact,
@@ -270,6 +315,7 @@ export default function HomePage() {
         });
 
         saveMemberToDevice(existingMember.nickname, existingMember.contact);
+        await fetchRedemptionHistory(existingMember.id);
         setResult({
           nickname: existingMember.nickname,
           contact: existingMember.contact,
@@ -296,6 +342,7 @@ export default function HomePage() {
         });
 
         saveMemberToDevice(newMember.nickname, newMember.contact);
+        setRedemptionHistory([]);
         setResult({
           nickname: newMember.nickname,
           contact: newMember.contact,
@@ -437,9 +484,39 @@ export default function HomePage() {
               </div>
             )}
 
+            {/* ประวัติการแลกของรางวัลของฉัน */}
+            {redemptionHistory.length > 0 && (
+              <div className="text-left space-y-2.5 pt-2 border-t border-gray-100">
+                <h3 className="text-sm font-bold text-gray-800 flex items-center gap-1.5">
+                  📜 ประวัติการแลกของรางวัล ({redemptionHistory.length})
+                </h3>
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {redemptionHistory.map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl border border-gray-200 bg-gray-50/80 p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-gray-800 truncate">
+                          {item.reward_title}
+                        </p>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                          {formatThaiDateTime(item.created_at)}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs font-bold bg-red-100 text-red-700 px-2.5 py-1 rounded-full">
+                        -{item.points_used} แต้ม
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <button
               onClick={() => {
                 setResult(null);
+                setRedemptionHistory([]);
                 setNickname("");
                 setContact("");
               }}
