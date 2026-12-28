@@ -28,6 +28,15 @@ type AdminUser = {
   created_at?: string;
 };
 
+// จัดรูปแบบเบอร์โทรเป็น 081-234-5678 (ถ้าเป็นอีเมลจะแสดงตามเดิม)
+function formatContact(contact: string) {
+  const digits = contact.replace(/\D/g, "");
+  if (digits.length === 10 && digits.startsWith("0")) {
+    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+  }
+  return contact;
+}
+
 function formatThaiDateTime(dateStr?: string | null) {
   if (!dateStr) return "-";
   const date = new Date(dateStr);
@@ -42,6 +51,14 @@ function formatThaiDateTime(dateStr?: string | null) {
     }) + " น."
   );
 }
+
+const LIMIT_OPTIONS = [
+  { value: 1, label: "วันละ 1 ครั้ง" },
+  { value: 2, label: "วันละ 2 ครั้ง" },
+  { value: 3, label: "วันละ 3 ครั้ง" },
+  { value: 5, label: "วันละ 5 ครั้ง" },
+  { value: 0, label: "ไม่จำกัด" },
+];
 
 export default function AdminPage() {
   const [authLoading, setAuthLoading] = useState(true);
@@ -58,7 +75,8 @@ export default function AdminPage() {
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [latestAlert, setLatestAlert] = useState<string | null>(null);
 
-  // สถานะย่อ/ขยายส่วนประวัติแต้ม (เริ่มต้นให้ย่อไว้ เพื่อไม่ให้รกหน้ามือถือ)
+  const [dailyLimit, setDailyLimit] = useState<number>(1);
+  const [savingLimit, setSavingLimit] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -182,7 +200,7 @@ export default function AdminPage() {
 
   const fetchMembersAndLogs = async () => {
     setLoading(true);
-    const [membersRes, logsRes] = await Promise.all([
+    const [membersRes, logsRes, settingRes] = await Promise.all([
       supabase
         .from("members")
         .select("*")
@@ -192,6 +210,11 @@ export default function AdminPage() {
         .select("*")
         .order("created_at", { ascending: false })
         .limit(50),
+      supabase
+        .from("settings")
+        .select("value")
+        .eq("key", "daily_scan_limit")
+        .maybeSingle(),
     ]);
 
     if (!membersRes.error && membersRes.data) {
@@ -199,6 +222,10 @@ export default function AdminPage() {
     }
     if (!logsRes.error && logsRes.data) {
       setLogs(logsRes.data as PointLog[]);
+    }
+    if (!settingRes.error && settingRes.data?.value !== undefined) {
+      const parsed = parseInt(String(settingRes.data.value), 10);
+      if (!isNaN(parsed)) setDailyLimit(parsed);
     }
     setLoading(false);
   };
@@ -259,6 +286,25 @@ export default function AdminPage() {
     }
   };
 
+  // บันทึกค่าจำกัดการสแกนต่อวัน
+  const handleSaveDailyLimit = async (newLimit: number) => {
+    if (role !== "admin") return;
+    setSavingLimit(true);
+    setDailyLimit(newLimit);
+
+    const { error } = await supabase
+      .from("settings")
+      .upsert(
+        { key: "daily_scan_limit", value: String(newLimit) },
+        { onConflict: "key" }
+      );
+
+    if (error) {
+      alert(`บันทึกการตั้งค่าไม่สำเร็จ: ${error.message}`);
+    }
+    setSavingLimit(false);
+  };
+
   const handleUpdatePoints = async (
     member: Member,
     delta: number,
@@ -270,7 +316,10 @@ export default function AdminPage() {
 
     const { error: updateError } = await supabase
       .from("members")
-      .update({ points: newPoints })
+      .update({
+        points: newPoints,
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", member.id);
 
     if (updateError) {
@@ -290,13 +339,18 @@ export default function AdminPage() {
   const handleResetMemberPoints = async (member: Member) => {
     if (role !== "admin" || member.points === 0) return;
     const confirmed = window.confirm(
-      `ยืนยันรีเซ็ตแต้มของ "${member.nickname} (${member.contact})" จาก ${member.points} แต้ม เป็น 0 แต้ม หรือไม่?`
+      `ยืนยันรีเซ็ตแต้มของ "${member.nickname} (${formatContact(
+        member.contact
+      )})" จาก ${member.points} แต้ม เป็น 0 แต้ม หรือไม่?`
     );
     if (!confirmed) return;
 
     const { error } = await supabase
       .from("members")
-      .update({ points: 0 })
+      .update({
+        points: 0,
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", member.id);
 
     if (error) {
@@ -316,7 +370,9 @@ export default function AdminPage() {
   const handleDeleteMember = async (member: Member) => {
     if (role !== "admin") return;
     const confirmed = window.confirm(
-      `ยืนยันลบรายชื่อ "${member.nickname} (${member.contact})" ออกจากระบบหรือไม่?`
+      `ยืนยันลบรายชื่อ "${member.nickname} (${formatContact(
+        member.contact
+      )})" ออกจากระบบหรือไม่?`
     );
     if (!confirmed) return;
 
@@ -442,12 +498,16 @@ export default function AdminPage() {
     }
   }
 
+  // ค้นหาได้ทั้งชื่อ, เบอร์แบบไม่มีขีด, และเบอร์แบบมีขีด
   const filteredMembers = members.filter((m) => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
+    const qDigits = q.replace(/\D/g, "");
     return (
       m.nickname.toLowerCase().includes(q) ||
-      m.contact.toLowerCase().includes(q)
+      m.contact.toLowerCase().includes(q) ||
+      formatContact(m.contact).toLowerCase().includes(q) ||
+      (qDigits.length > 0 && m.contact.includes(qDigits))
     );
   });
 
@@ -622,6 +682,49 @@ export default function AdminPage() {
           </div>
         </div>
 
+        {/* ตั้งค่าป้องกันการสแกนปั๊มแต้มซ้ำ (เฉพาะ Admin) */}
+        {isAdmin && (
+          <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-gray-800">
+                  🛡️ ตั้งค่าป้องกันการสแกนปั๊มแต้มซ้ำ
+                </h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  กำหนดจำนวนครั้งสูงสุดที่ลูกค้า 1 เบอร์ สามารถสแกนรับแต้มเองได้ต่อ 1 วัน
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-orange-700 bg-orange-50 px-3 py-1 rounded-full self-start sm:self-center">
+                {savingLimit
+                  ? "กำลังบันทึก..."
+                  : dailyLimit === 0
+                  ? "ปัจจุบัน: ไม่จำกัด"
+                  : `ปัจจุบัน: วันละ ${dailyLimit} ครั้ง`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {LIMIT_OPTIONS.map((opt) => {
+                const isActive = dailyLimit === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    disabled={savingLimit}
+                    onClick={() => handleSaveDailyLimit(opt.value)}
+                    className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer border ${
+                      isActive
+                        ? "bg-orange-500 text-white border-orange-500 shadow-sm"
+                        : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-orange-50 hover:border-orange-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* รายชื่อสมาชิก & แต้มสะสม */}
         <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
@@ -655,7 +758,7 @@ export default function AdminPage() {
             </p>
           ) : (
             <>
-              {/* มุมมองมือถือ: แสดงเป็น Card อ่านง่าย กดง่าย ไม่ล้นจอ */}
+              {/* มุมมองมือถือ */}
               <div className="grid grid-cols-1 gap-3 md:hidden">
                 {filteredMembers.map((member) => {
                   const lastTime =
@@ -673,7 +776,7 @@ export default function AdminPage() {
                             {member.nickname}
                           </p>
                           <p className="text-sm text-gray-600 break-all">
-                            {member.contact}
+                            {formatContact(member.contact)}
                           </p>
                           <p className="text-xs text-gray-400 mt-0.5">
                             ล่าสุด: {formatThaiDateTime(lastTime)}
@@ -760,7 +863,7 @@ export default function AdminPage() {
                 })}
               </div>
 
-              {/* มุมมองแท็บเล็ต & คอมพิวเตอร์: แสดงเป็นตารางเต็มจอ */}
+              {/* มุมมองแท็บเล็ต & คอมพิวเตอร์ */}
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
@@ -788,8 +891,8 @@ export default function AdminPage() {
                           <td className="py-3 px-2 font-medium text-gray-800">
                             {member.nickname}
                           </td>
-                          <td className="py-3 px-2 text-gray-600">
-                            {member.contact}
+                          <td className="py-3 px-2 text-gray-600 whitespace-nowrap">
+                            {formatContact(member.contact)}
                           </td>
                           <td className="py-3 px-2 text-center font-bold text-orange-600 text-lg">
                             {member.points}
@@ -904,7 +1007,7 @@ export default function AdminPage() {
                 </p>
               ) : (
                 <>
-                  {/* มือถือ: การ์ดประวัติ */}
+                  {/* มือถือ */}
                   <div className="grid grid-cols-1 gap-2 md:hidden max-h-96 overflow-y-auto pr-1">
                     {logs.map((log) => {
                       const m = memberMap.get(log.member_id);
@@ -920,7 +1023,7 @@ export default function AdminPage() {
                             </p>
                             <p className="text-sm font-semibold text-gray-800 mt-0.5 truncate">
                               {m
-                                ? `${m.nickname} (${m.contact})`
+                                ? `${m.nickname} (${formatContact(m.contact)})`
                                 : "สมาชิกที่ถูกลบแล้ว"}
                             </p>
                             <p className="text-xs text-gray-600 mt-0.5 break-words">
@@ -943,7 +1046,7 @@ export default function AdminPage() {
                     })}
                   </div>
 
-                  {/* แท็บเล็ต/คอม: ตารางประวัติ */}
+                  {/* แท็บเล็ต/คอม */}
                   <div className="hidden md:block overflow-x-auto max-h-96 overflow-y-auto">
                     <table className="w-full text-left border-collapse">
                       <thead className="sticky top-0 bg-white">
@@ -966,9 +1069,9 @@ export default function AdminPage() {
                               <td className="py-2.5 px-2 text-gray-500 whitespace-nowrap text-xs">
                                 {formatThaiDateTime(log.created_at)}
                               </td>
-                              <td className="py-2.5 px-2 font-medium text-gray-800">
+                              <td className="py-2.5 px-2 font-medium text-gray-800 whitespace-nowrap">
                                 {m
-                                  ? `${m.nickname} (${m.contact})`
+                                  ? `${m.nickname} (${formatContact(m.contact)})`
                                   : "สมาชิกที่ถูกลบแล้ว"}
                               </td>
                               <td className="py-2.5 px-2 text-center">
@@ -1014,7 +1117,6 @@ export default function AdminPage() {
               </button>
             </div>
 
-            {/* มือถือ: การ์ดทีมงาน */}
             <div className="grid grid-cols-1 gap-3 md:hidden">
               {team.map((t) => (
                 <div
@@ -1076,7 +1178,6 @@ export default function AdminPage() {
               ))}
             </div>
 
-            {/* แท็บเล็ต/คอม: ตารางทีมงาน */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
