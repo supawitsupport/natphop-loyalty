@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import type { User } from "@supabase/supabase-js";
+import RedeemRewardDialog from "@/app/components/RedeemRewardDialog";
 
 type Member = {
   id: string;
@@ -78,6 +80,10 @@ export default function AdminPage() {
   const [dailyLimit, setDailyLimit] = useState<number>(1);
   const [savingLimit, setSavingLimit] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
+
+  // State สำหรับเปิดหน้าต่างแลกของรางวัล
+  const [selectedMemberForRedeem, setSelectedMemberForRedeem] =
+    useState<Member | null>(null);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -665,6 +671,14 @@ export default function AdminPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-1 lg:pt-0">
+            {isAdmin && (
+              <Link
+                href="/admin/rewards"
+                className="flex-1 sm:flex-none text-center px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm bg-orange-500 hover:bg-orange-600 text-white transition whitespace-nowrap"
+              >
+                🎁 จัดการของรางวัล
+              </Link>
+            )}
             <button
               onClick={handleToggleSound}
               className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm text-white transition cursor-pointer whitespace-nowrap ${
@@ -816,72 +830,67 @@ export default function AdminPage() {
                         </div>
                       </div>
 
-                      {isAdmin && (
-                        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-gray-200">
-                          <button
-                            onClick={() =>
-                              handleUpdatePoints(
-                                member,
-                                1,
-                                "แอดมินเพิ่มแต้ม (+1)"
-                              )
-                            }
-                            className="flex-1 bg-green-100 active:bg-green-200 text-green-700 font-bold text-xs py-2 rounded-lg cursor-pointer"
-                          >
-                            +1
-                          </button>
-                          <button
-                            onClick={() =>
-                              handleUpdatePoints(
-                                member,
-                                5,
-                                "แอดมินเพิ่มแต้ม (+5)"
-                              )
-                            }
-                            className="flex-1 bg-green-100 active:bg-green-200 text-green-800 font-bold text-xs py-2 rounded-lg cursor-pointer"
-                          >
-                            +5
-                          </button>
-                          <button
-                            onClick={() =>
-                              handleUpdatePoints(
-                                member,
-                                -1,
-                                "แอดมินลดแต้ม (-1)"
-                              )
-                            }
-                            className="flex-1 bg-red-100 active:bg-red-200 text-red-700 font-bold text-xs py-2 rounded-lg cursor-pointer"
-                          >
-                            -1
-                          </button>
-                          {member.points >= 10 && (
+                      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-gray-200">
+                        <button
+                          onClick={() => setSelectedMemberForRedeem(member)}
+                          className="w-full bg-orange-500 active:bg-orange-600 text-white font-bold text-xs py-2.5 rounded-lg cursor-pointer shadow-sm"
+                        >
+                          🎁 แลกของรางวัล
+                        </button>
+
+                        {isAdmin && (
+                          <>
                             <button
                               onClick={() =>
                                 handleUpdatePoints(
                                   member,
-                                  -10,
-                                  "ลูกค้าแลกของรางวัลฟรี (-10 แต้ม)"
+                                  1,
+                                  "แอดมินเพิ่มแต้ม (+1)"
                                 )
                               }
-                              className="w-full bg-orange-500 active:bg-orange-600 text-white font-bold text-xs py-2 rounded-lg cursor-pointer"
+                              className="flex-1 bg-green-100 active:bg-green-200 text-green-700 font-bold text-xs py-2 rounded-lg cursor-pointer"
                             >
-                              แลกฟรี (-10 แต้ม)
+                              +1
                             </button>
-                          )}
-                          <button
-                            onClick={() => handleResetMemberPoints(member)}
-                            className="flex-1 bg-amber-100 active:bg-amber-200 text-amber-800 text-xs py-2 px-2 rounded-lg whitespace-nowrap cursor-pointer"
-                          >
-                            รีเซ็ต 0
-                          </button>
-                          <button
-                            onClick={() => handleDeleteMember(member)}
-                            className="flex-1 bg-gray-200 active:bg-red-600 active:text-white text-gray-600 text-xs py-2 px-2 rounded-lg cursor-pointer"
-                          >
-                            ลบ
-                          </button>
-                        </div>
-                      )}
+                            <button
+                              onClick={() =>
+                                handleUpdatePoints(
+                                  member,
+                                  5,
+                                  "แอดมินเพิ่มแต้ม (+5)"
+                                )
+                              }
+                              className="flex-1 bg-green-100 active:bg-green-200 text-green-800 font-bold text-xs py-2 rounded-lg cursor-pointer"
+                            >
+                              +5
+                            </button>
+                            <button
+                              onClick={() =>
+                                handleUpdatePoints(
+                                  member,
+                                  -1,
+                                  "แอดมินลดแต้ม (-1)"
+                                )
+                              }
+                              className="flex-1 bg-red-100 active:bg-red-200 text-red-700 font-bold text-xs py-2 rounded-lg cursor-pointer"
+                            >
+                              -1
+                            </button>
+                            <button
+                              onClick={() => handleResetMemberPoints(member)}
+                              className="flex-1 bg-amber-100 active:bg-amber-200 text-amber-800 text-xs py-2 px-2 rounded-lg whitespace-nowrap cursor-pointer"
+                            >
+                              รีเซ็ต 0
+                            </button>
+                            <button
+                              onClick={() => handleDeleteMember(member)}
+                              className="flex-1 bg-gray-200 active:bg-red-600 active:text-white text-gray-600 text-xs py-2 px-2 rounded-lg cursor-pointer"
+                            >
+                              ลบ
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -896,9 +905,7 @@ export default function AdminPage() {
                       <th className="py-3 px-2">เบอร์ / อีเมล</th>
                       <th className="py-3 px-2 text-center">แต้ม</th>
                       <th className="py-3 px-2">อัปเดตล่าสุด</th>
-                      {isAdmin && (
-                        <th className="py-3 px-2 text-right">จัดการ</th>
-                      )}
+                      <th className="py-3 px-2 text-right">จัดการ</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -924,74 +931,72 @@ export default function AdminPage() {
                           <td className="py-3 px-2 text-xs text-gray-500 whitespace-nowrap">
                             {formatThaiDateTime(lastTime)}
                           </td>
-                          {isAdmin && (
-                            <td className="py-3 px-2 text-right">
-                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                                <button
-                                  onClick={() =>
-                                    handleUpdatePoints(
-                                      member,
-                                      1,
-                                      "แอดมินเพิ่มแต้ม (+1)"
-                                    )
-                                  }
-                                  className="bg-green-100 hover:bg-green-200 text-green-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                                >
-                                  +1
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    handleUpdatePoints(
-                                      member,
-                                      5,
-                                      "แอดมินเพิ่มแต้ม (+5)"
-                                    )
-                                  }
-                                  className="bg-green-100 hover:bg-green-200 text-green-800 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                                >
-                                  +5
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    handleUpdatePoints(
-                                      member,
-                                      -1,
-                                      "แอดมินลดแต้ม (-1)"
-                                    )
-                                  }
-                                  className="bg-red-100 hover:bg-red-200 text-red-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                                >
-                                  -1
-                                </button>
-                                {member.points >= 10 && (
+                          <td className="py-3 px-2 text-right">
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              <button
+                                onClick={() =>
+                                  setSelectedMemberForRedeem(member)
+                                }
+                                className="bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer shadow-sm"
+                              >
+                                🎁 แลกของรางวัล
+                              </button>
+                              {isAdmin && (
+                                <>
                                   <button
                                     onClick={() =>
                                       handleUpdatePoints(
                                         member,
-                                        -10,
-                                        "ลูกค้าแลกของรางวัลฟรี (-10 แต้ม)"
+                                        1,
+                                        "แอดมินเพิ่มแต้ม (+1)"
                                       )
                                     }
-                                    className="bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                                    className="bg-green-100 hover:bg-green-200 text-green-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
                                   >
-                                    แลกฟรี (-10)
+                                    +1
                                   </button>
-                                )}
-                                <button
-                                  onClick={() => handleResetMemberPoints(member)}
-                                  className="bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                                >
-                                  รีเซ็ต 0
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteMember(member)}
-                                  className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
-                                >
-                                  ลบ
-                                </button>
-                              </div>
-                            </td>
-                          )}
+                                  <button
+                                    onClick={() =>
+                                      handleUpdatePoints(
+                                        member,
+                                        5,
+                                        "แอดมินเพิ่มแต้ม (+5)"
+                                      )
+                                    }
+                                    className="bg-green-100 hover:bg-green-200 text-green-800 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                                  >
+                                    +5
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      handleUpdatePoints(
+                                        member,
+                                        -1,
+                                        "แอดมินลดแต้ม (-1)"
+                                      )
+                                    }
+                                    className="bg-red-100 hover:bg-red-200 text-red-700 font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                                  >
+                                    -1
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      handleResetMemberPoints(member)
+                                    }
+                                    className="bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                                  >
+                                    รีเซ็ต 0
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteMember(member)}
+                                    className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                                  >
+                                    ลบ
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
                         </tr>
                       );
                     })}
@@ -1313,6 +1318,20 @@ export default function AdminPage() {
           </div>
         )}
       </div>
+
+      {/* หน้าต่างแลกของรางวัล */}
+      <RedeemRewardDialog
+        isOpen={selectedMemberForRedeem !== null}
+        member={selectedMemberForRedeem}
+        onClose={() => setSelectedMemberForRedeem(null)}
+        onSuccess={(_newPoints, rewardTitle) => {
+          setLatestAlert(
+            `แลก "${rewardTitle}" ให้คุณ ${selectedMemberForRedeem?.nickname || ""} สำเร็จ!`
+          );
+          setTimeout(() => setLatestAlert(null), 5000);
+          fetchMembersAndLogs();
+        }}
+      />
     </main>
   );
 }
