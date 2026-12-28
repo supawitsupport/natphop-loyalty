@@ -12,6 +12,20 @@ function formatContact(contact: string) {
   return contact;
 }
 
+// ซ่อนเบอร์โทรหรืออีเมลบางส่วนสำหรับหน้าเช็คแต้ม (Privacy)
+function maskContact(contact: string) {
+  const digits = contact.replace(/\D/g, "");
+  if (digits.length === 10 && digits.startsWith("0")) {
+    return `${digits.slice(0, 3)}-xxx-${digits.slice(6)}`;
+  }
+  if (contact.includes("@")) {
+    const [name, domain] = contact.split("@");
+    const visible = name.length > 2 ? name.slice(0, 2) : name.slice(0, 1);
+    return `${visible}***@${domain}`;
+  }
+  return contact;
+}
+
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"earn" | "check">("earn");
 
@@ -265,6 +279,15 @@ export default function HomePage() {
     }
   };
 
+  // คำนวณสิทธิ์แลกฟรีและเศษแต้มสำหรับแถบความคืบหน้า
+  const redeemableCount = result ? Math.floor(result.points / 10) : 0;
+  const remainingPoints = result ? result.points % 10 : 0;
+  const progressPercent = result
+    ? result.points >= 10 && remainingPoints === 0
+      ? 100
+      : (remainingPoints / 10) * 100
+    : 0;
+
   return (
     <main className="min-h-screen bg-[#FFF7ED] flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border-t-4 border-orange-500 p-7 sm:p-8">
@@ -302,7 +325,11 @@ export default function HomePage() {
               </h2>
               <p className="text-sm text-gray-600 mt-1">
                 {result.checkOnly ? "สมาชิก " : "ขอบคุณครับ "}
-                คุณ{result.nickname} ({formatContact(result.contact)})
+                คุณ{result.nickname} (
+                {result.checkOnly
+                  ? maskContact(result.contact)
+                  : formatContact(result.contact)}
+                )
               </p>
               {result.limitReached && (
                 <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-3">
@@ -323,16 +350,35 @@ export default function HomePage() {
               <div className="w-full bg-orange-200 rounded-full h-2.5 mt-4 overflow-hidden">
                 <div
                   className="bg-orange-500 h-2.5 rounded-full transition-all"
-                  style={{
-                    width: `${Math.min(100, (result.points / 10) * 100)}%`,
-                  }}
+                  style={{ width: `${progressPercent}%` }}
                 />
               </div>
 
-              <p className="text-xs text-gray-600 mt-3">
-                {result.points >= 10
-                  ? "🎉 ยินดีด้วย! แต้มของคุณครบ 10 แต้มแล้ว แจ้งหน้าร้านเพื่อแลกฟรีได้เลย"
-                  : `สะสมอีก ${10 - result.points} แต้ม รับสิทธิ์แลกฟรี!`}
+              <p className="text-xs text-gray-600 mt-3 leading-relaxed">
+                {redeemableCount > 0 ? (
+                  remainingPoints === 0 ? (
+                    <>
+                      🎉 ยินดีด้วย! คุณแลกฟรีได้{" "}
+                      <span className="font-bold text-orange-600">
+                        {redeemableCount} ครั้ง
+                      </span>
+                      <br />
+                      แจ้งหน้าร้านเพื่อใช้สิทธิ์ได้เลยครับ
+                    </>
+                  ) : (
+                    <>
+                      🎉 แลกฟรีได้{" "}
+                      <span className="font-bold text-orange-600">
+                        {redeemableCount} ครั้ง
+                      </span>
+                      <br />
+                      เหลือเศษสะสม {remainingPoints} แต้ม (อีก{" "}
+                      {10 - remainingPoints} แต้มครบครั้งถัดไป)
+                    </>
+                  )
+                ) : (
+                  `สะสมอีก ${10 - result.points} แต้ม รับสิทธิ์แลกฟรี!`
+                )}
               </p>
             </div>
 
