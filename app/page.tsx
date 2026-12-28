@@ -3,109 +3,131 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 
-export default function Home() {
+// จัดรูปแบบเบอร์โทรเป็น 081-234-5678 (ถ้าเป็นอีเมลจะแสดงตามเดิม)
+function formatContact(contact: string) {
+  const digits = contact.replace(/\D/g, "");
+  if (digits.length === 10 && digits.startsWith("0")) {
+    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+  }
+  return contact;
+}
+
+export default function HomePage() {
   const [nickname, setNickname] = useState("");
   const [contact, setContact] = useState("");
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
-  const [successData, setSuccessData] = useState<{
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<{
     nickname: string;
     contact: string;
     points: number;
+    limitReached?: boolean;
+    limitCount?: number;
   } | null>(null);
-
-  // ฟังก์ชันตรวจสอบและทำความสะอาดเบอร์โทร / อีเมล
-  const validateAndNormalizeContact = (input: string) => {
-    const trimmed = input.trim();
-
-    // กรณีเป็นอีเมล
-    if (trimmed.includes("@")) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(trimmed)) {
-        return {
-          valid: false,
-          normalized: "",
-          error: "รูปแบบอีเมลไม่ถูกต้อง (ตัวอย่าง: example@gmail.com)",
-        };
-      }
-      return { valid: true, normalized: trimmed.toLowerCase(), error: "" };
-    }
-
-    // กรณีเป็นเบอร์โทรศัพท์ (ตัดขีดและช่องว่างออกก่อนเช็ก)
-    const digitsOnly = trimmed.replace(/[-\s]/g, "");
-    const phoneRegex = /^0[0-9]{9}$/;
-
-    if (!phoneRegex.test(digitsOnly)) {
-      return {
-        valid: false,
-        normalized: "",
-        error: "กรุณากรอกเบอร์มือถือให้ครบ 10 หลัก (ขึ้นต้นด้วย 0 เช่น 0812345678) หรืออีเมลที่ถูกต้อง",
-      };
-    }
-
-    return { valid: true, normalized: digitsOnly, error: "" };
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMsg("");
+    setError("");
+    setResult(null);
 
     const cleanNickname = nickname.trim();
-    if (!cleanNickname) {
-      setErrorMsg("กรุณากรอกชื่อเล่นของคุณ");
+    const rawContact = contact.trim();
+
+    if (!cleanNickname || !rawContact) {
+      setError("กรุณากรอกชื่อเล่นและเบอร์มือถือหรืออีเมลให้ครบถ้วน");
       return;
     }
 
-    const contactCheck = validateAndNormalizeContact(contact);
-    if (!contactCheck.valid) {
-      setErrorMsg(contactCheck.error);
+    // ตรวจสอบว่าเป็นเบอร์มือถือ 10 หลัก หรือ อีเมล
+    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawContact);
+    const digitsOnly = rawContact.replace(/\D/g, "");
+    const isPhone = digitsOnly.length === 10 && digitsOnly.startsWith("0");
+
+    if (!isEmail && !isPhone) {
+      setError("กรุณากรอกเบอร์มือถือให้ครบ 10 หลัก (ขึ้นต้นด้วย 0) หรืออีเมลให้ถูกต้อง");
       return;
     }
 
-    const normalizedContact = contactCheck.normalized;
+    const normalizedContact = isEmail ? rawContact.toLowerCase() : digitsOnly;
     setLoading(true);
 
     try {
-      // 1. ค้นหาว่ามีสมาชิกเบอร์/อีเมลนี้อยู่แล้วหรือไม่
-      const { data: existingMember, error: searchError } = await supabase
+      // 1. ดึงค่าจำกัดการสแกนต่อวันจากหลังบ้าน (ตาราง settings)
+      let dailyLimit = 1; // ค่าเริ่มต้นถ้ายังไม่ได้ตั้งค่า
+      const { data: settingData } = await supabase
+        .from("settings")
+        .select("value")
+        .eq("key", "daily_scan_limit")
+        .maybeSingle();
+
+      if (settingData && settingData.value !== undefined) {
+        const parsed = parseInt(String(settingData.value), 10);
+        if (!isNaN(parsed)) {
+          dailyLimit = parsed; // 0 = ไม่จำกัด
+        }
+      }
+
+      // 2. ค้นหาสมาชิกเดิมจากเบอร์หรืออีเมล
+      const { data: existingMember, error: fetchError } = await supabase
         .from("members")
         .select("*")
         .eq("contact", normalizedContact)
         .maybeSingle();
 
-      if (searchError) throw searchError;
+      if (fetchError) throw fetchError;
 
-      let currentMember = existingMember;
-
+      // 3. กรณีเป็นสมาชิกเดิม: เช็กโควตาการสแกนวันนี้
       if (existingMember) {
-        // เช็กว่าชื่อเล่นตรงกับที่ลงทะเบียนไว้หรือไม่ (ไม่สนตัวพิมพ์เล็ก-ใหญ่และช่องว่าง)
-        if (
-          existingMember.nickname.trim().toLowerCase() !==
-          cleanNickname.toLowerCase()
-        ) {
-          setErrorMsg(
-            "เบอร์/อีเมลนี้ถูกลงทะเบียนไว้แล้วในชื่อเล่นอื่น กรุณาตรวจสอบข้อมูล หรือแจ้งพนักงานหน้าร้านครับ"
-          );
-          setLoading(false);
-          return;
+        if (dailyLimit > 0) {
+          const startOfDay = new Date();
+          startOfDay.setHours(0, 0, 0, 0);
+
+          const { count } = await supabase
+            .from("point_logs")
+            .select("*", { count: "exact", head: true })
+            .eq("member_id", existingMember.id)
+            .eq("note", "ลูกค้าสแกนสะสมแต้ม (+1)")
+            .gte("created_at", startOfDay.toISOString());
+
+          if ((count ?? 0) >= dailyLimit) {
+            setResult({
+              nickname: existingMember.nickname,
+              contact: existingMember.contact,
+              points: existingMember.points,
+              limitReached: true,
+              limitCount: dailyLimit,
+            });
+            setLoading(false);
+            return;
+          }
         }
 
-        // ชื่อเล่นตรงกัน -> บวกแต้มเพิ่ม 1 (ไม่เขียนทับชื่อเล่นเดิม)
+        // ยังไม่เกินโควตา -> บวกเพิ่ม 1 แต้ม (ไม่ทับชื่อเล่นเดิม)
         const newPoints = (existingMember.points || 0) + 1;
-        const { data: updated, error: updateError } = await supabase
+        const { error: updateError } = await supabase
           .from("members")
           .update({
             points: newPoints,
+            updated_at: new Date().toISOString(),
           })
-          .eq("id", existingMember.id)
-          .select()
-          .single();
+          .eq("id", existingMember.id);
 
         if (updateError) throw updateError;
-        currentMember = updated;
+
+        await supabase.from("point_logs").insert({
+          member_id: existingMember.id,
+          change_amount: 1,
+          note: "ลูกค้าสแกนสะสมแต้ม (+1)",
+        });
+
+        setResult({
+          nickname: existingMember.nickname,
+          contact: existingMember.contact,
+          points: newPoints,
+        });
       } else {
-        // ลูกค้าใหม่ -> เพิ่มลงตาราง members พร้อมให้ 1 แต้ม
-        const { data: inserted, error: insertError } = await supabase
+        // 4. กรณีสมาชิกใหม่: บันทึกข้อมูล + ให้ 1 แต้มแรก
+        const { data: newMember, error: insertError } = await supabase
           .from("members")
           .insert({
             nickname: cleanNickname,
@@ -116,93 +138,107 @@ export default function Home() {
           .single();
 
         if (insertError) throw insertError;
-        currentMember = inserted;
+
+        await supabase.from("point_logs").insert({
+          member_id: newMember.id,
+          change_amount: 1,
+          note: "ลูกค้าสแกนสะสมแต้ม (+1)",
+        });
+
+        setResult({
+          nickname: newMember.nickname,
+          contact: newMember.contact,
+          points: 1,
+        });
       }
-
-      // 2. บันทึกประวัติลง point_logs เพื่อกระตุ้น Real-time แจ้งเตือนหน้า /admin
-      const { error: logError } = await supabase.from("point_logs").insert({
-        member_id: currentMember.id,
-        change_amount: 1,
-        note: existingMember ? "ลูกค้าสแกนสะสมแต้มเพิ่ม" : "สมัครสมาชิกใหม่และรับแต้มแรก",
-      });
-
-      if (logError) throw logError;
-
-      setSuccessData({
-        nickname: currentMember.nickname,
-        contact: currentMember.contact,
-        points: currentMember.points,
-      });
-      setNickname("");
-      setContact("");
-    } catch (err: any) {
-      setErrorMsg(`เกิดข้อผิดพลาด: ${err.message || "ไม่สามารถบันทึกข้อมูลได้"}`);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "ไม่สามารถบันทึกข้อมูลได้";
+      setError(`เกิดข้อผิดพลาด: ${message}`);
     } finally {
       setLoading(false);
     }
   };
 
-  // คำนวณหลอดความคืบหน้า (เป้าหมาย 10 แต้ม)
-  const targetPoints = 10;
-  const currentPoints = successData?.points || 0;
-  const progressPercent = Math.min((currentPoints / targetPoints) * 100, 100);
-  const pointsLeft = Math.max(targetPoints - currentPoints, 0);
-
   return (
     <main className="min-h-screen bg-[#FFF7ED] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border-t-4 border-orange-500 p-8 text-center">
-        <div className="text-5xl mb-3">🍢</div>
-        <h1 className="text-2xl font-bold text-gray-800">
-          ร้านนัดพบชาบูเสียบไม้
-        </h1>
-        <p className="text-orange-600 font-medium text-sm mb-6">
-          (By ครูเต๊าะ) • บัตรสะสมแต้ม
-        </p>
+      <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border-t-4 border-orange-500 p-7 sm:p-8">
+        <div className="text-center mb-6">
+          <div className="text-5xl mb-2">🍢</div>
+          <h1 className="text-2xl font-bold text-gray-800">
+            ร้าน: นัดพบชาบูเสียบไม้
+          </h1>
+          <p className="text-sm font-medium text-orange-600 mt-0.5">
+            By ครูเต๊าะ • บัตรสะสมแต้ม
+          </p>
+        </div>
 
-        {successData ? (
-          <div className="space-y-5">
-            <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto text-3xl">
-              ✓
+        {result ? (
+          <div className="text-center space-y-5">
+            <div
+              className={`w-16 h-16 mx-auto rounded-full flex items-center justify-center text-3xl ${
+                result.limitReached
+                  ? "bg-amber-100 text-amber-600"
+                  : "bg-green-100 text-green-600"
+              }`}
+            >
+              {result.limitReached ? "⏳" : "✓"}
             </div>
+
             <div>
-              <h2 className="text-xl font-bold text-gray-800">บันทึกสำเร็จ!</h2>
-              <p className="text-gray-600 mt-1">
-                ขอบคุณครับ คุณ{successData.nickname} ({successData.contact})
+              <h2 className="text-xl font-bold text-gray-800">
+                {result.limitReached
+                  ? "วันนี้คุณรับแต้มครบแล้วครับ"
+                  : "บันทึกสำเร็จ!"}
+              </h2>
+              <p className="text-sm text-gray-600 mt-1">
+                ขอบคุณครับ คุณ{result.nickname} ({formatContact(result.contact)})
               </p>
+              {result.limitReached && (
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-3">
+                  จำกัดการสแกนรับแต้ม {result.limitCount} ครั้งต่อวัน
+                  <br />
+                  แวะมาสะสมแต้มเพิ่มได้ใหม่ในวันพรุ่งนี้นะครับ
+                </p>
+              )}
             </div>
 
-            <div className="bg-orange-50 border border-orange-200 rounded-2xl p-5">
-              <p className="text-sm text-gray-600 mb-1">แต้มสะสมปัจจุบันของคุณ</p>
-              <p className="text-4xl font-bold text-orange-600">
-                {successData.points}{" "}
-                <span className="text-lg font-medium text-gray-700">แต้ม</span>
+            <div className="bg-orange-50 border border-orange-100 rounded-2xl p-5">
+              <p className="text-sm text-gray-600">แต้มสะสมปัจจุบันของคุณ</p>
+              <p className="text-4xl font-bold text-orange-600 mt-1">
+                {result.points}{" "}
+                <span className="text-base font-medium text-gray-600">แต้ม</span>
               </p>
 
-              {/* แถบความคืบหน้า */}
-              <div className="mt-4">
-                <div className="w-full bg-orange-200 rounded-full h-3 overflow-hidden">
-                  <div
-                    className="bg-orange-500 h-3 rounded-full transition-all duration-500"
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-                <p className="text-xs text-gray-600 mt-2">
-                  {pointsLeft > 0
-                    ? `สะสมอีก ${pointsLeft} แต้ม แลกฟรีชาบู 1 ไม้! (ครบ ${targetPoints} แต้ม)`
-                    : "🎉 ยินดีด้วย! แต้มของคุณครบ 10 แต้มแล้ว แจ้งหน้าร้านเพื่อแลกฟรีได้เลย"}
-                </p>
+              <div className="w-full bg-orange-200 rounded-full h-2.5 mt-4 overflow-hidden">
+                <div
+                  className="bg-orange-500 h-2.5 rounded-full transition-all"
+                  style={{
+                    width: `${Math.min(100, (result.points / 10) * 100)}%`,
+                  }}
+                />
               </div>
+
+              <p className="text-xs text-gray-600 mt-3">
+                {result.points >= 10
+                  ? "🎉 ยินดีด้วย! แต้มของคุณครบ 10 แต้มแล้ว แจ้งหน้าร้านเพื่อแลกฟรีได้เลย"
+                  : `สะสมอีก ${10 - result.points} แต้ม รับสิทธิ์แลกฟรี!`}
+              </p>
             </div>
 
             <button
-              onClick={() => setSuccessData(null)}
-              className="text-sm text-gray-500 underline hover:text-gray-800"
+              onClick={() => {
+                setResult(null);
+                setNickname("");
+                setContact("");
+              }}
+              className="text-sm text-gray-500 hover:text-gray-700 underline cursor-pointer"
             >
               กลับหน้าฟอร์ม
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4 text-left">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 ชื่อเล่น <span className="text-red-500">*</span>
@@ -213,37 +249,36 @@ export default function Home() {
                 onChange={(e) => setNickname(e.target.value)}
                 placeholder="เช่น นัน, บิว, ก้อง"
                 className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
-                required
               />
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                เบอร์มือถือ (10 หลัก) หรือ อีเมล <span className="text-red-500">*</span>
+                เบอร์มือถือ (10 หลัก) หรือ อีเมล{" "}
+                <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
                 value={contact}
                 onChange={(e) => setContact(e.target.value)}
-                placeholder="เช่น 0812345678"
+                placeholder="เช่น 081-234-5678"
                 className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
-                required
               />
               <p className="text-xs text-gray-400 mt-1">
-                กรอกมีขีดได้ (เช่น 081-234-5678) ระบบจะจัดการให้อัตโนมัติ
+                กรอกมีขีดหรือไม่มีขีดก็ได้ ระบบจะจัดรูปแบบให้อัตโนมัติ
               </p>
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-orange-500 hover:bg-orange-600 disabled:bg-orange-300 text-white font-bold py-3.5 rounded-xl transition shadow-md cursor-pointer"
+              className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3.5 rounded-xl shadow-md transition disabled:opacity-60 cursor-pointer"
             >
               {loading ? "กำลังบันทึก..." : "บันทึก & รับแต้มสะสม"}
             </button>
 
-            {errorMsg && (
-              <p className="text-red-500 text-sm text-center mt-2">{errorMsg}</p>
+            {error && (
+              <p className="text-red-500 text-sm text-center">{error}</p>
             )}
           </form>
         )}
