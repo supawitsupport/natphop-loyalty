@@ -38,13 +38,14 @@ export default function HomePage() {
       return;
     }
 
-    // ตรวจสอบว่าเป็นเบอร์มือถือ 10 หลัก หรือ อีเมล
     const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawContact);
     const digitsOnly = rawContact.replace(/\D/g, "");
     const isPhone = digitsOnly.length === 10 && digitsOnly.startsWith("0");
 
     if (!isEmail && !isPhone) {
-      setError("กรุณากรอกเบอร์มือถือให้ครบ 10 หลัก (ขึ้นต้นด้วย 0) หรืออีเมลให้ถูกต้อง");
+      setError(
+        "กรุณากรอกเบอร์มือถือให้ครบ 10 หลัก (ขึ้นต้นด้วย 0) หรืออีเมลให้ถูกต้อง"
+      );
       return;
     }
 
@@ -53,7 +54,7 @@ export default function HomePage() {
 
     try {
       // 1. ดึงค่าจำกัดการสแกนต่อวันจากหลังบ้าน (ตาราง settings)
-      let dailyLimit = 1; // ค่าเริ่มต้นถ้ายังไม่ได้ตั้งค่า
+      let dailyLimit = 1;
       const { data: settingData } = await supabase
         .from("settings")
         .select("value")
@@ -76,8 +77,20 @@ export default function HomePage() {
 
       if (fetchError) throw fetchError;
 
-      // 3. กรณีเป็นสมาชิกเดิม: เช็กโควตาการสแกนวันนี้
+      // 3. กรณีเป็นสมาชิกเดิม: บล็อกทันทีถ้าชื่อไม่ตรง!
       if (existingMember) {
+        const existingName = (existingMember.nickname || "").trim().toLowerCase();
+        const inputName = cleanNickname.toLowerCase();
+
+        if (existingName !== inputName) {
+          setError(
+            "เบอร์นี้ลงทะเบียนไว้แล้วในชื่ออื่น กรุณาตรวจสอบชื่อเล่นและเบอร์โทรให้ตรงกับที่เคยลงทะเบียนไว้ครับ"
+          );
+          setLoading(false);
+          return;
+        }
+
+        // เช็กโควตาการสแกนวันนี้
         if (dailyLimit > 0) {
           const startOfDay = new Date();
           startOfDay.setHours(0, 0, 0, 0);
@@ -102,7 +115,7 @@ export default function HomePage() {
           }
         }
 
-        // ยังไม่เกินโควตา -> บวกเพิ่ม 1 แต้ม (ไม่ทับชื่อเล่นเดิม)
+        // อัปเดตเฉพาะแต้มและเวลา (ไม่แก้ nickname เดิมเด็ดขาด)
         const newPoints = (existingMember.points || 0) + 1;
         const { error: updateError } = await supabase
           .from("members")
@@ -166,7 +179,7 @@ export default function HomePage() {
         <div className="text-center mb-6">
           <div className="text-5xl mb-2">🍢</div>
           <h1 className="text-2xl font-bold text-gray-800">
-            ร้าน: นัดพบชาบูเสียบไม้
+            ร้านนัดพบชาบูเสียบไม้
           </h1>
           <p className="text-sm font-medium text-orange-600 mt-0.5">
             By ครูเต๊าะ • บัตรสะสมแต้ม
