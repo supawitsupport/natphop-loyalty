@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 
 // จัดรูปแบบเบอร์โทรเป็น 081-234-5678 (ถ้าเป็นอีเมลจะแสดงตามเดิม)
@@ -13,17 +13,104 @@ function formatContact(contact: string) {
 }
 
 export default function HomePage() {
+  const [activeTab, setActiveTab] = useState<"earn" | "check">("earn");
+
   const [nickname, setNickname] = useState("");
   const [contact, setContact] = useState("");
+  const [checkContact, setCheckContact] = useState("");
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [savedUser, setSavedUser] = useState<{
+    nickname: string;
+    contact: string;
+  } | null>(null);
+
   const [result, setResult] = useState<{
     nickname: string;
     contact: string;
     points: number;
     limitReached?: boolean;
     limitCount?: number;
+    checkOnly?: boolean;
   } | null>(null);
+
+  // โหลดข้อมูลล่าสุดที่เคยสแกนจากเครื่องลูกค้า
+  useEffect(() => {
+    const raw = localStorage.getItem("natphop_last_member");
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed?.contact) {
+          setSavedUser(parsed);
+          setCheckContact(parsed.contact);
+        }
+      } catch {
+        // ข้ามหากข้อมูลเสีย
+      }
+    }
+  }, []);
+
+  // บันทึกข้อมูลลูกค้าลงเครื่องสำหรับกดกลับมาเช็คแต้มได้ทันที
+  const saveMemberToDevice = (name: string, normalizedContact: string) => {
+    const payload = { nickname: name, contact: normalizedContact };
+    localStorage.setItem("natphop_last_member", JSON.stringify(payload));
+    setSavedUser(payload);
+    setCheckContact(normalizedContact);
+  };
+
+  // เช็คแต้มอย่างเดียว (Read-Only ไม่บวกแต้ม ไม่สร้าง log)
+  const handleCheckPoints = async (targetContact?: string) => {
+    setError("");
+    setResult(null);
+
+    const rawContact = (targetContact ?? checkContact).trim();
+    if (!rawContact) {
+      setError("กรุณากรอกเบอร์มือถือหรืออีเมลที่เคยลงทะเบียนไว้ครับ");
+      return;
+    }
+
+    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawContact);
+    const digitsOnly = rawContact.replace(/\D/g, "");
+    const isPhone = digitsOnly.length === 10 && digitsOnly.startsWith("0");
+
+    if (!isEmail && !isPhone) {
+      setError(
+        "กรุณากรอกเบอร์มือถือให้ครบ 10 หลัก (ขึ้นต้นด้วย 0) หรืออีเมลให้ถูกต้อง"
+      );
+      return;
+    }
+
+    const normalizedContact = isEmail ? rawContact.toLowerCase() : digitsOnly;
+    setLoading(true);
+
+    try {
+      const { data: existingMember, error: fetchError } = await supabase
+        .from("members")
+        .select("nickname, contact, points")
+        .eq("contact", normalizedContact)
+        .maybeSingle();
+
+      if (fetchError) throw fetchError;
+
+      if (!existingMember) {
+        setError("ไม่พบข้อมูลสมาชิก กรุณาตรวจสอบเบอร์มือถือหรืออีเมลอีกครั้งครับ");
+      } else {
+        setResult({
+          nickname: existingMember.nickname,
+          contact: existingMember.contact,
+          points: existingMember.points || 0,
+          checkOnly: true,
+        });
+      }
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "ไม่สามารถตรวจสอบข้อมูลได้";
+      setError(`เกิดข้อผิดพลาด: ${message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,7 +166,9 @@ export default function HomePage() {
 
       // 3. กรณีเป็นสมาชิกเดิม: บล็อกทันทีถ้าชื่อไม่ตรง!
       if (existingMember) {
-        const existingName = (existingMember.nickname || "").trim().toLowerCase();
+        const existingName = (existingMember.nickname || "")
+          .trim()
+          .toLowerCase();
         const inputName = cleanNickname.toLowerCase();
 
         if (existingName !== inputName) {
@@ -103,6 +192,7 @@ export default function HomePage() {
             .gte("created_at", startOfDay.toISOString());
 
           if ((count ?? 0) >= dailyLimit) {
+            saveMemberToDevice(existingMember.nickname, existingMember.contact);
             setResult({
               nickname: existingMember.nickname,
               contact: existingMember.contact,
@@ -133,6 +223,7 @@ export default function HomePage() {
           note: "ลูกค้าสแกนสะสมแต้ม (+1)",
         });
 
+        saveMemberToDevice(existingMember.nickname, existingMember.contact);
         setResult({
           nickname: existingMember.nickname,
           contact: existingMember.contact,
@@ -158,6 +249,7 @@ export default function HomePage() {
           note: "ลูกค้าสแกนสะสมแต้ม (+1)",
         });
 
+        saveMemberToDevice(newMember.nickname, newMember.contact);
         setResult({
           nickname: newMember.nickname,
           contact: newMember.contact,
@@ -190,22 +282,27 @@ export default function HomePage() {
           <div className="text-center space-y-5">
             <div
               className={`w-16 h-16 mx-auto rounded-full flex items-center justify-center text-3xl ${
-                result.limitReached
+                result.checkOnly
+                  ? "bg-orange-100 text-orange-600"
+                  : result.limitReached
                   ? "bg-amber-100 text-amber-600"
                   : "bg-green-100 text-green-600"
               }`}
             >
-              {result.limitReached ? "⏳" : "✓"}
+              {result.checkOnly ? "🔍" : result.limitReached ? "⏳" : "✓"}
             </div>
 
             <div>
               <h2 className="text-xl font-bold text-gray-800">
-                {result.limitReached
+                {result.checkOnly
+                  ? "ข้อมูลแต้มสะสมของคุณ"
+                  : result.limitReached
                   ? "วันนี้คุณรับแต้มครบแล้วครับ"
                   : "บันทึกสำเร็จ!"}
               </h2>
               <p className="text-sm text-gray-600 mt-1">
-                ขอบคุณครับ คุณ{result.nickname} ({formatContact(result.contact)})
+                {result.checkOnly ? "สมาชิก " : "ขอบคุณครับ "}
+                คุณ{result.nickname} ({formatContact(result.contact)})
               </p>
               {result.limitReached && (
                 <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-3">
@@ -251,49 +348,141 @@ export default function HomePage() {
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                ชื่อเล่น <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={nickname}
-                onChange={(e) => setNickname(e.target.value)}
-                placeholder="เช่น นัน, บิว, ก้อง"
-                className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                เบอร์มือถือ (10 หลัก) หรือ อีเมล{" "}
-                <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={contact}
-                onChange={(e) => setContact(e.target.value)}
-                placeholder="เช่น 081-234-5678"
-                className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
-              />
-              <p className="text-xs text-gray-400 mt-1">
-                กรอกมีขีดหรือไม่มีขีดก็ได้ ระบบจะจัดรูปแบบให้อัตโนมัติ
-              </p>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3.5 rounded-xl shadow-md transition disabled:opacity-60 cursor-pointer"
-            >
-              {loading ? "กำลังบันทึก..." : "บันทึก & รับแต้มสะสม"}
-            </button>
-
-            {error && (
-              <p className="text-red-500 text-sm text-center">{error}</p>
+          <>
+            {/* แถบกดดูแต้มด่วน กรณีลูกค้าเพิ่งสแกนไปแล้วเผลอกดออก */}
+            {savedUser && activeTab === "earn" && (
+              <div className="mb-4 bg-orange-50 border border-orange-200 rounded-2xl p-3 flex items-center justify-between gap-2">
+                <div className="text-xs text-gray-700">
+                  สวัสดีคุณ{" "}
+                  <span className="font-bold text-orange-600">
+                    {savedUser.nickname}
+                  </span>
+                  <div className="text-gray-500">ลืมดูแต้มล่าสุดไหม?</div>
+                </div>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setActiveTab("check");
+                    handleCheckPoints(savedUser.contact);
+                  }}
+                  className="shrink-0 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold px-3 py-2 rounded-xl transition cursor-pointer disabled:opacity-60"
+                >
+                  ดูแต้มล่าสุด
+                </button>
+              </div>
             )}
-          </form>
+
+            {/* ปุ่มสลับ 2 แท็บ */}
+            <div className="grid grid-cols-2 bg-gray-100 p-1 rounded-xl mb-5">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("earn");
+                  setError("");
+                }}
+                className={`py-2 text-sm font-semibold rounded-lg transition cursor-pointer ${
+                  activeTab === "earn"
+                    ? "bg-white text-orange-600 shadow-sm"
+                    : "text-gray-500 hover:text-gray-700"
+                }`}
+              >
+                รับแต้มสะสม
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("check");
+                  setError("");
+                }}
+                className={`py-2 text-sm font-semibold rounded-lg transition cursor-pointer ${
+                  activeTab === "check"
+                    ? "bg-white text-orange-600 shadow-sm"
+                    : "text-gray-500 hover:text-gray-700"
+                }`}
+              >
+                เช็คแต้มสะสม
+              </button>
+            </div>
+
+            {activeTab === "earn" ? (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    ชื่อเล่น <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    placeholder="เช่น นัน, บิว, ก้อง"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    เบอร์มือถือ (10 หลัก) หรือ อีเมล{" "}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={contact}
+                    onChange={(e) => setContact(e.target.value)}
+                    placeholder="เช่น 081-234-5678"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
+                  />
+                  <p className="text-xs text-gray-400 mt-1">
+                    กรอกมีขีดหรือไม่มีขีดก็ได้ ระบบจะจัดรูปแบบให้อัตโนมัติ
+                  </p>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3.5 rounded-xl shadow-md transition disabled:opacity-60 cursor-pointer"
+                >
+                  {loading ? "กำลังบันทึก..." : "บันทึก & รับแต้มสะสม"}
+                </button>
+
+                {error && (
+                  <p className="text-red-500 text-sm text-center">{error}</p>
+                )}
+              </form>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    เบอร์มือถือ (10 หลัก) หรือ อีเมล{" "}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={checkContact}
+                    onChange={(e) => setCheckContact(e.target.value)}
+                    placeholder="เช่น 081-234-5678"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
+                  />
+                  <p className="text-xs text-gray-400 mt-1">
+                    กรอกเพื่อดูยอดแต้มสะสมล่าสุด (ไม่บวกแต้มเพิ่ม)
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleCheckPoints()}
+                  className="w-full bg-gray-800 hover:bg-gray-900 text-white font-bold py-3.5 rounded-xl shadow-md transition disabled:opacity-60 cursor-pointer"
+                >
+                  {loading ? "กำลังตรวจสอบ..." : "ตรวจสอบแต้มสะสม"}
+                </button>
+
+                {error && (
+                  <p className="text-red-500 text-sm text-center">{error}</p>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     </main>
