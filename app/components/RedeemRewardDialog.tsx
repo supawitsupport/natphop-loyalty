@@ -100,7 +100,9 @@ export default function RedeemRewardDialog({
         .eq("member_id", member.id)
         .order("created_at", { ascending: false });
 
-      if (!histError && data) {
+      if (histError) {
+        setError(`โหลดประวัติไม่สำเร็จ: ${histError.message}`);
+      } else if (data) {
         setHistory(data as RedemptionRecord[]);
       }
       setLoadingHistory(false);
@@ -167,8 +169,11 @@ export default function RedeemRewardDialog({
       onSuccess(newPoints, reward.title);
       onClose();
     } catch (err: unknown) {
+      const supaErr = err as { message?: string; details?: string };
       const msg =
-        err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการแลกของรางวัล";
+        supaErr?.message ||
+        supaErr?.details ||
+        (err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการแลกของรางวัล");
       setError(msg);
     } finally {
       setSubmittingId(null);
