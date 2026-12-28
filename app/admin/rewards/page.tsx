@@ -26,9 +26,7 @@ export default function AdminRewardsPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [pointsRequired, setPointsRequired] = useState("10");
-  const [startDate, setStartDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
   const fetchRewards = async () => {
@@ -48,8 +46,9 @@ export default function AdminRewardsPage() {
   };
 
   useEffect(() => {
-    fetchRewards();
-  }, []);
+  setStartDate(new Date().toISOString().split("T")[0]);
+  fetchRewards();
+}, []);
 
   const handleAddReward = async (e: React.FormEvent) => {
     e.preventDefault();
