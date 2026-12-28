@@ -742,7 +742,12 @@ export default function AdminPage() {
               >
                 🎁 จัดการของรางวัล
               </Link>
-            )}
+            )}<Link
+    href="/admin/raffle"
+    className="flex-1 sm:flex-none text-center px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm bg-purple-600 hover:bg-purple-700 text-white transition shadow-sm"
+  >
+    🎉 ระบบจับฉลาก
+  </Link>
             <button
               onClick={handleToggleSound}
               className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm text-white transition cursor-pointer whitespace-nowrap ${
