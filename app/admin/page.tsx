@@ -527,7 +527,7 @@ export default function AdminPage() {
         <div className="w-full max-w-sm bg-white rounded-3xl shadow-xl border-t-4 border-orange-500 p-8 text-center">
           <div className="text-4xl mb-2">🍢</div>
           <h1 className="text-xl font-bold text-gray-800">
-            หลังบ้าน: ร้านนัดพบชาบูเสียบไม้ By ครูเต๊าะ
+            หลังบ้าน: ร้าน : นัดพบชาบูเสียบไม้ By ครูเต๊าะ
           </h1>
           <p className="text-sm text-gray-500 mt-1 mb-6">
             เข้าสู่ระบบด้วยบัญชี Google (Gmail) สำหรับเจ้าของร้านและพนักงาน
@@ -623,7 +623,7 @@ export default function AdminPage() {
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-lg sm:text-2xl font-bold text-gray-800 leading-tight">
-                🍢 หลังบ้าน: ร้านนัดพบชาบูเสียบไม้ By ครูเต๊าะ
+                🍢 หลังบ้าน: ร้าน : นัดพบชาบูเสียบไม้ By ครูเต๊าะ
               </h1>
               <span
                 className={`text-xs font-bold px-2.5 py-0.5 rounded-full whitespace-nowrap ${

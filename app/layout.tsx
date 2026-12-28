@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ร้านนัดพบชาบูเสียบไม้ (By ครูเต๊าะ) - สะสมแต้ม",
-  description: "ระบบบัตรสะสมแต้มออนไลน์ ร้านนัดพบชาบูเสียบไม้ (By ครูเต๊าะ) ครบ 10 แต้ม แลกฟรีชาบู 1 ไม้!",
+  title: "ร้าน:นัดพบชาบูเสียบไม้ (By ครูเต๊าะ) - สะสมแต้ม",
+  description: "ระบบบัตรสะสมแต้มออนไลน์ ร้าน:นัดพบชาบูเสียบไม้ (By ครูเต๊าะ) ครบแต้มแลกฟรีตามเงื่อนไขทางร้าน",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

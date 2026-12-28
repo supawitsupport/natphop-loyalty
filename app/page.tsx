@@ -179,7 +179,7 @@ export default function HomePage() {
         <div className="text-center mb-6">
           <div className="text-5xl mb-2">🍢</div>
           <h1 className="text-2xl font-bold text-gray-800">
-            ร้านนัดพบชาบูเสียบไม้
+            ร้าน : นัดพบชาบูเสียบไม้
           </h1>
           <p className="text-sm font-medium text-orange-600 mt-0.5">
             By ครูเต๊าะ • บัตรสะสมแต้ม
