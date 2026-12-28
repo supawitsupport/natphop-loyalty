@@ -80,9 +80,7 @@ export default function AdminRafflePage() {
   const [campTitle, setCampTitle] = useState("");
   const [campPrize, setCampPrize] = useState("");
   const [campMinAmount, setCampMinAmount] = useState("100");
-  const [campStartDate, setCampStartDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  const [campStartDate, setCampStartDate] = useState("");
   const [campEndDate, setCampEndDate] = useState("");
   const [savingCampaign, setSavingCampaign] = useState(false);
 
