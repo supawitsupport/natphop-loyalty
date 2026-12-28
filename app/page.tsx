@@ -20,6 +20,15 @@ interface RedemptionRecord {
   created_at: string;
 }
 
+interface RaffleSummary {
+  campaignId: string;
+  title: string;
+  prizeDescription: string;
+  minAmount: number;
+  totalTickets: number;
+  isWinner: boolean;
+}
+
 // จัดรูปแบบเบอร์โทรเป็น 081-234-5678 (ถ้าเป็นอีเมลจะแสดงตามเดิม)
 function formatContact(contact: string) {
   const digits = contact.replace(/\D/g, "");
@@ -76,6 +85,7 @@ export default function HomePage() {
   const [redemptionHistory, setRedemptionHistory] = useState<
     RedemptionRecord[]
   >([]);
+  const [raffleSummaries, setRaffleSummaries] = useState<RaffleSummary[]>([]);
 
   const [result, setResult] = useState<{
     nickname: string;
@@ -138,6 +148,46 @@ export default function HomePage() {
     }
   };
 
+  // ดึงสิทธิ์จับฉลากในรอบที่เปิดอยู่ของสมาชิกคนนั้น
+  const fetchRaffleSummaries = async (memberId: string) => {
+    const { data: campaigns, error: campErr } = await supabase
+      .from("raffle_campaigns")
+      .select("id, title, prize_description, min_amount")
+      .eq("status", "open")
+      .order("created_at", { ascending: false });
+
+    if (campErr || !campaigns || campaigns.length === 0) {
+      setRaffleSummaries([]);
+      return;
+    }
+
+    const campaignIds = campaigns.map((c) => c.id);
+    const { data: entries } = await supabase
+      .from("raffle_entries")
+      .select("campaign_id, ticket_count, is_winner")
+      .eq("member_id", memberId)
+      .in("campaign_id", campaignIds);
+
+    const summaries: RaffleSummary[] = campaigns.map((camp) => {
+      const matched = (entries || []).filter((e) => e.campaign_id === camp.id);
+      const totalTickets = matched.reduce(
+        (sum, e) => sum + (e.ticket_count || 0),
+        0
+      );
+      const isWinner = matched.some((e) => e.is_winner);
+      return {
+        campaignId: camp.id,
+        title: camp.title,
+        prizeDescription: camp.prize_description,
+        minAmount: camp.min_amount,
+        totalTickets,
+        isWinner,
+      };
+    });
+
+    setRaffleSummaries(summaries);
+  };
+
   // บันทึกข้อมูลลูกค้าลงเครื่องสำหรับกดกลับมาเช็คแต้มได้ทันที
   const saveMemberToDevice = (name: string, normalizedContact: string) => {
     const payload = { nickname: name, contact: normalizedContact };
@@ -151,6 +201,7 @@ export default function HomePage() {
     setError("");
     setResult(null);
     setRedemptionHistory([]);
+    setRaffleSummaries([]);
 
     const rawContact = (targetContact ?? checkContact).trim();
     if (!rawContact) {
@@ -184,7 +235,10 @@ export default function HomePage() {
       if (!existingMember) {
         setError("ไม่พบข้อมูลสมาชิก กรุณาตรวจสอบเบอร์มือถือหรืออีเมลอีกครั้งครับ");
       } else {
-        await fetchRedemptionHistory(existingMember.id);
+        await Promise.all([
+          fetchRedemptionHistory(existingMember.id),
+          fetchRaffleSummaries(existingMember.id),
+        ]);
         setResult({
           nickname: existingMember.nickname,
           contact: existingMember.contact,
@@ -206,6 +260,7 @@ export default function HomePage() {
     setError("");
     setResult(null);
     setRedemptionHistory([]);
+    setRaffleSummaries([]);
 
     const cleanNickname = nickname.trim();
     const rawContact = contact.trim();
@@ -283,7 +338,10 @@ export default function HomePage() {
 
           if ((count ?? 0) >= dailyLimit) {
             saveMemberToDevice(existingMember.nickname, existingMember.contact);
-            await fetchRedemptionHistory(existingMember.id);
+            await Promise.all([
+              fetchRedemptionHistory(existingMember.id),
+              fetchRaffleSummaries(existingMember.id),
+            ]);
             setResult({
               nickname: existingMember.nickname,
               contact: existingMember.contact,
@@ -315,7 +373,10 @@ export default function HomePage() {
         });
 
         saveMemberToDevice(existingMember.nickname, existingMember.contact);
-        await fetchRedemptionHistory(existingMember.id);
+        await Promise.all([
+          fetchRedemptionHistory(existingMember.id),
+          fetchRaffleSummaries(existingMember.id),
+        ]);
         setResult({
           nickname: existingMember.nickname,
           contact: existingMember.contact,
@@ -343,6 +404,7 @@ export default function HomePage() {
 
         saveMemberToDevice(newMember.nickname, newMember.contact);
         setRedemptionHistory([]);
+        await fetchRaffleSummaries(newMember.id);
         setResult({
           nickname: newMember.nickname,
           contact: newMember.contact,
@@ -434,6 +496,56 @@ export default function HomePage() {
               )}
             </div>
 
+            {/* สิทธิ์จับฉลากชิงโชคของฉัน */}
+            {raffleSummaries.length > 0 && (
+              <div className="text-left space-y-2.5 pt-1">
+                <h3 className="text-sm font-bold text-purple-800 flex items-center gap-1.5">
+                  🎟️ สิทธิ์จับฉลากชิงโชค
+                </h3>
+                <div className="space-y-2">
+                  {raffleSummaries.map((raffle) => (
+                    <div
+                      key={raffle.campaignId}
+                      className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
+                        raffle.isWinner
+                          ? "bg-purple-50 border-purple-300"
+                          : raffle.totalTickets > 0
+                          ? "bg-amber-50/70 border-amber-200"
+                          : "bg-gray-50 border-gray-200"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-gray-800 truncate">
+                          {raffle.title}
+                        </p>
+                        <p className="text-xs text-gray-500 truncate mt-0.5">
+                          🎁 {raffle.prizeDescription}
+                        </p>
+                        <p className="text-[11px] text-purple-700 font-medium mt-1">
+                          ทุกๆ {raffle.minAmount} บาท = 1 สิทธิ์
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        {raffle.isWinner ? (
+                          <span className="inline-block bg-purple-600 text-white text-xs font-bold px-2.5 py-1 rounded-full">
+                            🏆 ผู้โชคดี!
+                          </span>
+                        ) : raffle.totalTickets > 0 ? (
+                          <span className="inline-block bg-purple-600 text-white text-xs font-bold px-2.5 py-1 rounded-full">
+                            มี {raffle.totalTickets} สิทธิ์
+                          </span>
+                        ) : (
+                          <span className="inline-block bg-gray-200 text-gray-600 text-xs font-medium px-2.5 py-1 rounded-full">
+                            0 สิทธิ์
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* รายการของรางวัลและโปรโมชันที่ลูกค้าแลกได้ */}
             {rewards.length > 0 && (
               <div className="text-left space-y-2.5 pt-1">
@@ -517,6 +629,7 @@ export default function HomePage() {
               onClick={() => {
                 setResult(null);
                 setRedemptionHistory([]);
+                setRaffleSummaries([]);
                 setNickname("");
                 setContact("");
               }}
