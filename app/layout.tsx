@@ -13,8 +13,17 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ร้าน:นัดพบชาบูเสียบไม้ (By ครูเต๊าะ) - สะสมแต้ม",
-  description: "ระบบบัตรสะสมแต้มออนไลน์ ร้าน:นัดพบชาบูเสียบไม้ (By ครูเต๊าะ) ครบแต้มแลกฟรีตามเงื่อนไขทางร้าน",
+  title: "ร้าน : นัดพบชาบูเสียบไม้ By ครูเต๊าะ",
+  description: "บัตรสะสมแต้ม ร้าน : นัดพบชาบูเสียบไม้ By ครูเต๊าะ",
+  icons: {
+    icon: "/icon.png",
+    apple: "/icon.png",
+  },
+  appleWebApp: {
+    capable: true,
+    title: "นัดพบชาบู",
+    statusBarStyle: "default",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
