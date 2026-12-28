@@ -496,7 +496,13 @@ export default function HomePage() {
                 )}
               </form>
             ) : (
-              <div className="space-y-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleCheckPoints();
+                }}
+                className="space-y-4"
+              >
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     เบอร์มือถือ (10 หลัก) หรือ อีเมล{" "}
@@ -515,9 +521,8 @@ export default function HomePage() {
                 </div>
 
                 <button
-                  type="button"
+                  type="submit"
                   disabled={loading}
-                  onClick={() => handleCheckPoints()}
                   className="w-full bg-gray-800 hover:bg-gray-900 text-white font-bold py-3.5 rounded-xl shadow-md transition disabled:opacity-60 cursor-pointer"
                 >
                   {loading ? "กำลังตรวจสอบ..." : "ตรวจสอบแต้มสะสม"}
@@ -526,7 +531,7 @@ export default function HomePage() {
                 {error && (
                   <p className="text-red-500 text-sm text-center">{error}</p>
                 )}
-              </div>
+              </form>
             )}
           </>
         )}
