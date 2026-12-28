@@ -82,9 +82,12 @@ export default function AdminPage() {
   const [savingLimit, setSavingLimit] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
 
-  // State สำหรับเปิดหน้าต่างแลกของรางวัล
+  // State สำหรับเปิดหน้าต่างแลกของรางวัล และเก็บแต้มขั้นต่ำของของรางวัลที่เปิดใช้งาน
   const [selectedMemberForRedeem, setSelectedMemberForRedeem] =
     useState<Member | null>(null);
+  const [minPointsRequired, setMinPointsRequired] = useState<number | null>(
+    null
+  );
 
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -248,7 +251,8 @@ export default function AdminPage() {
 
   const fetchMembersAndLogs = async () => {
     setLoading(true);
-    const [membersRes, logsRes, settingRes] = await Promise.all([
+    const today = new Date().toISOString().split("T")[0];
+    const [membersRes, logsRes, settingRes, rewardsRes] = await Promise.all([
       supabase
         .from("members")
         .select("*")
@@ -263,6 +267,10 @@ export default function AdminPage() {
         .select("value")
         .eq("key", "daily_scan_limit")
         .maybeSingle(),
+      supabase
+        .from("rewards")
+        .select("points_required, start_date, end_date, is_active")
+        .eq("is_active", true),
     ]);
 
     if (!membersRes.error && membersRes.data) {
@@ -274,6 +282,19 @@ export default function AdminPage() {
     if (!settingRes.error && settingRes.data?.value !== undefined) {
       const parsed = parseInt(String(settingRes.data.value), 10);
       if (!isNaN(parsed)) setDailyLimit(parsed);
+    }
+    if (!rewardsRes.error && rewardsRes.data) {
+      const activeRewards = rewardsRes.data.filter((r) => {
+        const started = !r.start_date || r.start_date <= today;
+        const notExpired = !r.end_date || r.end_date >= today;
+        return started && notExpired;
+      });
+      if (activeRewards.length > 0) {
+        const minPts = Math.min(...activeRewards.map((r) => r.points_required));
+        setMinPointsRequired(minPts);
+      } else {
+        setMinPointsRequired(null);
+      }
     }
     setLoading(false);
   };
@@ -846,6 +867,9 @@ export default function AdminPage() {
                     lastActivityMap.get(member.id) ||
                     member.updated_at ||
                     member.created_at;
+                  const canRedeem =
+                    minPointsRequired !== null &&
+                    (member.points || 0) >= minPointsRequired;
                   return (
                     <div
                       key={member.id}
@@ -876,7 +900,11 @@ export default function AdminPage() {
                       <div className="flex flex-wrap gap-1.5 pt-2 border-t border-gray-200">
                         <button
                           onClick={() => setSelectedMemberForRedeem(member)}
-                          className="w-full bg-orange-500 active:bg-orange-600 text-white font-bold text-xs py-2.5 rounded-lg cursor-pointer shadow-sm"
+                          className={`w-full font-bold text-xs py-2.5 rounded-lg cursor-pointer shadow-sm transition ${
+                            canRedeem
+                              ? "bg-orange-500 active:bg-orange-600 text-white"
+                              : "bg-gray-200 active:bg-gray-300 text-gray-600"
+                          }`}
                         >
                           🎁 แลกของรางวัล
                         </button>
@@ -957,6 +985,9 @@ export default function AdminPage() {
                         lastActivityMap.get(member.id) ||
                         member.updated_at ||
                         member.created_at;
+                      const canRedeem =
+                        minPointsRequired !== null &&
+                        (member.points || 0) >= minPointsRequired;
                       return (
                         <tr
                           key={member.id}
@@ -980,7 +1011,11 @@ export default function AdminPage() {
                                 onClick={() =>
                                   setSelectedMemberForRedeem(member)
                                 }
-                                className="bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer shadow-sm"
+                                className={`font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer shadow-sm transition ${
+                                  canRedeem
+                                    ? "bg-orange-500 hover:bg-orange-600 text-white"
+                                    : "bg-gray-200 hover:bg-gray-300 text-gray-600"
+                                }`}
                               >
                                 🎁 แลกของรางวัล
                               </button>
