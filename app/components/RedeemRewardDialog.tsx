@@ -13,6 +13,14 @@ type Reward = {
   is_active: boolean;
 };
 
+type RedemptionRecord = {
+  id: string;
+  reward_title: string;
+  points_used: number;
+  redeemed_by_email: string | null;
+  created_at: string;
+};
+
 type MemberForRedeem = {
   id: string;
   nickname: string;
@@ -27,19 +35,38 @@ interface RedeemRewardDialogProps {
   onSuccess: (newPoints: number, rewardTitle: string) => void;
 }
 
+function formatThaiDateTime(dateStr?: string | null) {
+  if (!dateStr) return "-";
+  const date = new Date(dateStr);
+  if (isNaN(date.getTime())) return "-";
+  return (
+    date.toLocaleString("th-TH", {
+      day: "2-digit",
+      month: "short",
+      year: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }) + " น."
+  );
+}
+
 export default function RedeemRewardDialog({
   isOpen,
   member,
   onClose,
   onSuccess,
 }: RedeemRewardDialogProps) {
+  const [activeTab, setActiveTab] = useState<"redeem" | "history">("redeem");
   const [rewards, setRewards] = useState<Reward[]>([]);
+  const [history, setHistory] = useState<RedemptionRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !member) return;
+    setActiveTab("redeem");
 
     const fetchActiveRewards = async () => {
       setLoading(true);
@@ -65,8 +92,23 @@ export default function RedeemRewardDialog({
       setLoading(false);
     };
 
+    const fetchHistory = async () => {
+      setLoadingHistory(true);
+      const { data, error: histError } = await supabase
+        .from("redemptions")
+        .select("id, reward_title, points_used, redeemed_by_email, created_at")
+        .eq("member_id", member.id)
+        .order("created_at", { ascending: false });
+
+      if (!histError && data) {
+        setHistory(data as RedemptionRecord[]);
+      }
+      setLoadingHistory(false);
+    };
+
     fetchActiveRewards();
-  }, [isOpen]);
+    fetchHistory();
+  }, [isOpen, member]);
 
   if (!isOpen || !member) return null;
 
@@ -83,6 +125,11 @@ export default function RedeemRewardDialog({
 
     try {
       const newPoints = member.points - reward.points_required;
+
+      // ดึงอีเมลแอดมิน/พนักงานที่กำลังทำรายการ
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
       // 1. หักแต้มในตาราง members
       const { error: updateError } = await supabase
@@ -104,6 +151,19 @@ export default function RedeemRewardDialog({
 
       if (logError) throw logError;
 
+      // 3. บันทึกประวัติแยกในตาราง redemptions
+      const { error: redeemError } = await supabase
+        .from("redemptions")
+        .insert({
+          member_id: member.id,
+          reward_id: reward.id,
+          reward_title: reward.title,
+          points_used: reward.points_required,
+          redeemed_by_email: user?.email || null,
+        });
+
+      if (redeemError) throw redeemError;
+
       onSuccess(newPoints, reward.title);
       onClose();
     } catch (err: unknown) {
@@ -122,7 +182,7 @@ export default function RedeemRewardDialog({
         <div className="p-5 border-b border-gray-100 flex items-start justify-between gap-3">
           <div>
             <h3 className="text-lg font-bold text-gray-800">
-              🎁 แลกของรางวัล
+              🎁 จัดการแลกของรางวัล
             </h3>
             <p className="text-sm text-gray-600 mt-0.5">
               ลูกค้า: <span className="font-semibold">คุณ{member.nickname}</span>{" "}
@@ -143,7 +203,33 @@ export default function RedeemRewardDialog({
           </button>
         </div>
 
-        {/* รายการของรางวัล */}
+        {/* แท็บสลับดูรายการแลก / ประวัติที่เคยแลก */}
+        <div className="px-5 pt-3 flex gap-2 border-b border-gray-100">
+          <button
+            type="button"
+            onClick={() => setActiveTab("redeem")}
+            className={`flex-1 pb-2.5 text-sm font-bold border-b-2 transition cursor-pointer ${
+              activeTab === "redeem"
+                ? "border-orange-500 text-orange-600"
+                : "border-transparent text-gray-500 hover:text-gray-700"
+            }`}
+          >
+            🎁 แลกของรางวัล
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("history")}
+            className={`flex-1 pb-2.5 text-sm font-bold border-b-2 transition cursor-pointer ${
+              activeTab === "history"
+                ? "border-orange-500 text-orange-600"
+                : "border-transparent text-gray-500 hover:text-gray-700"
+            }`}
+          >
+            📜 ประวัติที่เคยแลก ({history.length})
+          </button>
+        </div>
+
+        {/* เนื้อหาตามแท็บ */}
         <div className="p-5 overflow-y-auto space-y-3 flex-1">
           {error && (
             <div className="bg-red-50 border border-red-200 text-red-600 text-xs rounded-xl p-3">
@@ -151,61 +237,95 @@ export default function RedeemRewardDialog({
             </div>
           )}
 
-          {loading ? (
+          {activeTab === "redeem" ? (
+            loading ? (
+              <p className="text-center text-sm text-gray-500 py-8">
+                กำลังโหลดรายการโปรโมชัน...
+              </p>
+            ) : rewards.length === 0 ? (
+              <p className="text-center text-sm text-gray-400 py-8">
+                ยังไม่มีของรางวัลที่เปิดให้แลกในช่วงเวลานี้
+              </p>
+            ) : (
+              rewards.map((reward) => {
+                const canRedeem = member.points >= reward.points_required;
+                const isSubmitting = submittingId === reward.id;
+
+                return (
+                  <div
+                    key={reward.id}
+                    className={`border rounded-2xl p-4 flex items-center justify-between gap-3 ${
+                      canRedeem
+                        ? "bg-orange-50/50 border-orange-200"
+                        : "bg-gray-50 border-gray-200 opacity-70"
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold text-gray-800 text-sm">
+                        {reward.title}
+                      </div>
+                      {reward.description && (
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          {reward.description}
+                        </p>
+                      )}
+                      <div className="text-xs font-semibold text-orange-600 mt-1">
+                        ใช้ {reward.points_required} แต้ม
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!canRedeem || submittingId !== null}
+                      onClick={() => handleRedeem(reward)}
+                      className={`shrink-0 text-xs font-bold px-4 py-2.5 rounded-xl transition cursor-pointer ${
+                        canRedeem
+                          ? "bg-orange-500 hover:bg-orange-600 text-white shadow-sm"
+                          : "bg-gray-200 text-gray-500 cursor-not-allowed"
+                      } disabled:opacity-60`}
+                    >
+                      {isSubmitting
+                        ? "กำลังตัดแต้ม..."
+                        : canRedeem
+                        ? "กดแลก"
+                        : "แต้มไม่พอ"}
+                    </button>
+                  </div>
+                );
+              })
+            )
+          ) : loadingHistory ? (
             <p className="text-center text-sm text-gray-500 py-8">
-              กำลังโหลดรายการโปรโมชัน...
+              กำลังโหลดประวัติการแลก...
             </p>
-          ) : rewards.length === 0 ? (
+          ) : history.length === 0 ? (
             <p className="text-center text-sm text-gray-400 py-8">
-              ยังไม่มีของรางวัลที่เปิดให้แลกในช่วงเวลานี้
+              ลูกค้าท่านนี้ยังไม่เคยแลกของรางวัล
             </p>
           ) : (
-            rewards.map((reward) => {
-              const canRedeem = member.points >= reward.points_required;
-              const isSubmitting = submittingId === reward.id;
-
-              return (
-                <div
-                  key={reward.id}
-                  className={`border rounded-2xl p-4 flex items-center justify-between gap-3 ${
-                    canRedeem
-                      ? "bg-orange-50/50 border-orange-200"
-                      : "bg-gray-50 border-gray-200 opacity-70"
-                  }`}
-                >
-                  <div>
-                    <div className="font-bold text-gray-800 text-sm">
-                      {reward.title}
-                    </div>
-                    {reward.description && (
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        {reward.description}
-                      </p>
-                    )}
-                    <div className="text-xs font-semibold text-orange-600 mt-1">
-                      ใช้ {reward.points_required} แต้ม
-                    </div>
+            history.map((item) => (
+              <div
+                key={item.id}
+                className="border border-gray-200 bg-gray-50/80 rounded-2xl p-3.5 flex items-start justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="font-bold text-gray-800 text-sm">
+                    {item.reward_title}
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={!canRedeem || submittingId !== null}
-                    onClick={() => handleRedeem(reward)}
-                    className={`shrink-0 text-xs font-bold px-4 py-2.5 rounded-xl transition cursor-pointer ${
-                      canRedeem
-                        ? "bg-orange-500 hover:bg-orange-600 text-white shadow-sm"
-                        : "bg-gray-200 text-gray-500 cursor-not-allowed"
-                    } disabled:opacity-60`}
-                  >
-                    {isSubmitting
-                      ? "กำลังตัดแต้ม..."
-                      : canRedeem
-                      ? "กดแลก"
-                      : "แต้มไม่พอ"}
-                  </button>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {formatThaiDateTime(item.created_at)}
+                  </p>
+                  {item.redeemed_by_email && (
+                    <p className="text-[11px] text-gray-400 mt-0.5 truncate">
+                      โดย: {item.redeemed_by_email}
+                    </p>
+                  )}
                 </div>
-              );
-            })
+                <span className="shrink-0 text-xs font-bold bg-red-100 text-red-700 px-2.5 py-1 rounded-full">
+                  -{item.points_used} แต้ม
+                </span>
+              </div>
+            ))
           )}
         </div>
 
