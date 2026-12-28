@@ -74,7 +74,8 @@ export default function AdminPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [statusText, setStatusText] = useState("กำลังเชื่อมต่อแจ้งเตือนสด...");
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  // ค่าเริ่มต้นเป็นเปิดเสียงแจ้งเตือน (true)
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [latestAlert, setLatestAlert] = useState<string | null>(null);
 
   const [dailyLimit, setDailyLimit] = useState<number>(1);
@@ -86,6 +87,47 @@ export default function AdminPage() {
     useState<Member | null>(null);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  // โหลดค่าเปิด/ปิดเสียงที่เคยบันทึกไว้ (ถ้าไม่เคยกดปิด จะเปิดเป็นค่าเริ่มต้น)
+  useEffect(() => {
+    const savedSound = localStorage.getItem("natphop_admin_sound");
+    if (savedSound === "false") {
+      setSoundEnabled(false);
+    } else {
+      setSoundEnabled(true);
+    }
+  }, []);
+
+  // ปลดล็อกเสียงอัตโนมัติเมื่อแอดมินแตะ/คลิกหน้าจอครั้งแรก
+  useEffect(() => {
+    const unlockAudio = () => {
+      try {
+        const AudioContextClass =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (!audioCtxRef.current) {
+          audioCtxRef.current = new AudioContextClass();
+        }
+        if (audioCtxRef.current.state === "suspended") {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+      } catch {
+        // ข้ามหากเบราว์เซอร์ไม่รองรับ
+      }
+    };
+
+    window.addEventListener("pointerdown", unlockAudio, { once: true });
+    window.addEventListener("touchstart", unlockAudio, { once: true });
+    window.addEventListener("keydown", unlockAudio, { once: true });
+
+    return () => {
+      window.removeEventListener("pointerdown", unlockAudio);
+      window.removeEventListener("touchstart", unlockAudio);
+      window.removeEventListener("keydown", unlockAudio);
+    };
+  }, []);
 
   const checkUserRole = async (currentUser: User) => {
     const email = currentUser.email?.toLowerCase();
@@ -301,6 +343,7 @@ export default function AdminPage() {
   const handleToggleSound = () => {
     const next = !soundEnabled;
     setSoundEnabled(next);
+    localStorage.setItem("natphop_admin_sound", String(next));
     if (next) {
       playNotificationSound();
     }
