@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import type { User } from "@supabase/supabase-js";
 import RedeemRewardDialog from "@/app/components/RedeemRewardDialog";
+import AdminInstallPrompt from "@/app/components/AdminInstallPrompt";
 
 type Member = {
   id: string;
@@ -816,7 +817,7 @@ export default function AdminPage() {
             </svg>
             เข้าสู่ระบบด้วย Google
           </button>
-        </div>
+        </div><AdminInstallPrompt />
       </main>
     );
   }
@@ -1740,7 +1741,7 @@ export default function AdminPage() {
           setTimeout(() => setLatestAlert(null), 5000);
           fetchMembersAndLogs();
         }}
-      />
+      /><AdminInstallPrompt />
     </main>
   );
 }
