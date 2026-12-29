@@ -1603,7 +1603,7 @@ export default function AdminPage() {
                             ให้เป็นแอดมิน
                           </button>
                         )}
-                        {t.email !== user.email?.toLowerCase() && (
+                       {t.role !== "admin" && (
                           <button
                             onClick={() => handleDeleteTeamMember(t.email)}
                             className="bg-gray-200 active:bg-red-600 active:text-white text-gray-600 text-xs py-2 px-3 rounded-lg cursor-pointer"
@@ -1677,7 +1677,7 @@ export default function AdminPage() {
                                   ให้เป็นแอดมิน
                                 </button>
                               )}
-                              {t.email !== user.email?.toLowerCase() && (
+                              {t.role !== "admin" && (
                                 <button
                                   onClick={() => handleDeleteTeamMember(t.email)}
                                   className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
