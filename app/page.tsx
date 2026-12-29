@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import CustomerInstallPrompt from "@/app/components/CustomerInstallPrompt";
 
 type StoreMode = "points_only" | "raffle_only" | "both";
 
@@ -1093,7 +1094,7 @@ export default function HomePage() {
               </form>
             )}
           </>
-        )}
+        )}<CustomerInstallPrompt />
       </div>
     </main>
   );
