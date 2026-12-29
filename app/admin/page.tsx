@@ -75,6 +75,7 @@ export default function AdminPage() {
   const [pendingPointLogs, setPendingPointLogs] = useState<PointLog[]>([]);
   const [lifetimePointsMap, setLifetimePointsMap] = useState(new Map());
   const [team, setTeam] = useState<AdminUser[]>([]);
+  const [showTeam, setShowTeam] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [statusText, setStatusText] = useState("กำลังเชื่อมต่อแจ้งเตือนสด...");
@@ -1491,90 +1492,189 @@ export default function AdminPage() {
             </div>
           )}
         </div>
-
-        {/* โซนจัดการทีมงาน & สิทธิ์ (แสดงเฉพาะ Admin) */}
+{/* โซนจัดการทีมงาน & สิทธิ์ (แสดงเฉพาะ Admin) */}
         {isAdmin && (
           <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-bold text-gray-800">
-                  👥 จัดการทีมงานและสิทธิ์
-                </h2>
-                {pendingCount > 0 && (
-                  <span className="bg-red-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
-                    รออนุมัติ {pendingCount} คน
-                  </span>
-                )}
-              </div>
-              <button
-                onClick={fetchTeam}
-                className="text-xs sm:text-sm font-medium text-orange-600 hover:text-orange-700 cursor-pointer whitespace-nowrap"
-              >
-                รีเฟรช
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 md:hidden">
-              {team.map((t) => (
-                <div
-                  key={t.email}
-                  className="border border-gray-200 rounded-2xl p-3.5 bg-gray-50/70 space-y-2.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-bold text-gray-800 text-sm truncate">
-                        {t.name || "-"}
-                      </p>
-                      <p className="text-xs text-gray-600 break-all">
-                        {t.email}
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ${
-                        t.role === "admin"
-                          ? "bg-orange-100 text-orange-700"
-                          : t.role === "staff"
-                          ? "bg-blue-100 text-blue-700"
-                          : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {t.role === "admin"
-                        ? "👑 แอดมิน"
-                        : t.role === "staff"
-                        ? "🧑‍🍳 พนักงาน"
-                        : "⏳ รออนุมัติ"}
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base sm:text-lg font-bold text-gray-800">
+                    👥 จัดการทีมงานและสิทธิ์
+                  </h2>
+                  {pendingCount > 0 && (
+                    <span className="bg-red-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+                      รออนุมัติ {pendingCount} คน
                     </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-gray-200">
-                    {t.role !== "staff" && (
-                      <button
-                        onClick={() => handleChangeTeamRole(t.email, "staff")}
-                        className="flex-1 bg-blue-100 active:bg-blue-200 text-blue-800 text-xs py-2 rounded-lg cursor-pointer"
-                      >
-                        ให้เป็นพนักงาน
-                      </button>
-                    )}
-                    {t.role !== "admin" && (
-                      <button
-                        onClick={() => handleChangeTeamRole(t.email, "admin")}
-                        className="flex-1 bg-orange-100 active:bg-orange-200 text-orange-800 text-xs py-2 rounded-lg cursor-pointer"
-                      >
-                        ให้เป็นแอดมิน
-                      </button>
-                    )}
-                    {t.email !== user.email?.toLowerCase() && (
-                      <button
-                        onClick={() => handleDeleteTeamMember(t.email)}
-                        className="bg-gray-200 active:bg-red-600 active:text-white text-gray-600 text-xs py-2 px-3 rounded-lg cursor-pointer"
-                      >
-                        ลบออก
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
-              ))}
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {showTeam
+                    ? `กำลังแสดง ${team.length} รายชื่อ`
+                    : `กดเพื่อขยายดูทั้งหมด (${team.length} รายชื่อ)`}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {showTeam && (
+                  <button
+                    onClick={fetchTeam}
+                    className="text-xs sm:text-sm font-medium text-orange-600 hover:text-orange-700 cursor-pointer whitespace-nowrap px-2 py-1"
+                  >
+                    รีเฟรช
+                  </button>
+                )}
+                <button
+                  onClick={() => setShowTeam((prev) => !prev)}
+                  className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition cursor-pointer whitespace-nowrap"
+                >
+                  {showTeam ? "ย่อเก็บ ▲" : "ขยายดู ▼"}
+                </button>
+              </div>
             </div>
 
+            {showTeam && (
+              <div className="mt-4 pt-3 border-t border-gray-100">
+                <div className="grid grid-cols-1 gap-3 md:hidden">
+                  {team.map((t) => (
+                    <div
+                      key={t.email}
+                      className="border border-gray-200 rounded-2xl p-3.5 bg-gray-50/70 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-gray-800 text-sm truncate">
+                            {t.name || "-"}
+                          </p>
+                          <p className="text-xs text-gray-600 break-all">
+                            {t.email}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                            t.role === "admin"
+                              ? "bg-orange-100 text-orange-700"
+                              : t.role === "staff"
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {t.role === "admin"
+                            ? "👑 แอดมิน"
+                            : t.role === "staff"
+                            ? "🧑‍🍳 พนักงาน"
+                            : "⏳ รออนุมัติ"}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pt-1 border-t border-gray-200">
+                        {t.role !== "staff" && (
+                          <button
+                            onClick={() => handleChangeTeamRole(t.email, "staff")}
+                            className="flex-1 bg-blue-100 active:bg-blue-200 text-blue-800 text-xs py-2 rounded-lg cursor-pointer"
+                          >
+                            ให้เป็นพนักงาน
+                          </button>
+                        )}
+                        {t.role !== "admin" && (
+                          <button
+                            onClick={() => handleChangeTeamRole(t.email, "admin")}
+                            className="flex-1 bg-orange-100 active:bg-orange-200 text-orange-800 text-xs py-2 rounded-lg cursor-pointer"
+                          >
+                            ให้เป็นแอดมิน
+                          </button>
+                        )}
+                        {t.email !== user.email?.toLowerCase() && (
+                          <button
+                            onClick={() => handleDeleteTeamMember(t.email)}
+                            className="bg-gray-200 active:bg-red-600 active:text-white text-gray-600 text-xs py-2 px-3 rounded-lg cursor-pointer"
+                          >
+                            ลบออก
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-gray-200 text-sm text-gray-500">
+                        <th className="py-2.5 px-2">ชื่อ</th>
+                        <th className="py-2.5 px-2">อีเมล (Gmail)</th>
+                        <th className="py-2.5 px-2 text-center">สิทธิ์ปัจจุบัน</th>
+                        <th className="py-2.5 px-2 text-right">ปรับสิทธิ์</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {team.map((t) => (
+                        <tr
+                          key={t.email}
+                          className="border-b border-gray-100 hover:bg-gray-50"
+                        >
+                          <td className="py-3 px-2 font-medium text-gray-800">
+                            {t.name || "-"}
+                          </td>
+                          <td className="py-3 px-2 text-gray-600 text-sm">
+                            {t.email}
+                          </td>
+                          <td className="py-3 px-2 text-center">
+                            <span
+                              className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                                t.role === "admin"
+                                  ? "bg-orange-100 text-orange-700"
+                                  : t.role === "staff"
+                                  ? "bg-blue-100 text-blue-700"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {t.role === "admin"
+                                ? "👑 แอดมิน"
+                                : t.role === "staff"
+                                ? "🧑‍🍳 พนักงาน"
+                                : "⏳ รออนุมัติ"}
+                            </span>
+                          </td>
+                          <td className="py-3 px-2 text-right">
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              {t.role !== "staff" && (
+                                <button
+                                  onClick={() =>
+                                    handleChangeTeamRole(t.email, "staff")
+                                  }
+                                  className="bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                                >
+                                  ให้เป็นพนักงาน
+                                </button>
+                              )}
+                              {t.role !== "admin" && (
+                                <button
+                                  onClick={() =>
+                                    handleChangeTeamRole(t.email, "admin")
+                                  }
+                                  className="bg-orange-100 hover:bg-orange-200 text-orange-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+                                >
+                                  ให้เป็นแอดมิน
+                                </button>
+                              )}
+                              {t.email !== user.email?.toLowerCase() && (
+                                <button
+                                  onClick={() => handleDeleteTeamMember(t.email)}
+                                  className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                                >
+                                  ลบออก
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}       
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -1652,8 +1752,7 @@ export default function AdminPage() {
               </table>
             </div>
           </div>
-        )}
-
+        
         {/* โซนล้าง/เคลียร์ข้อมูลทั้งระบบ (แสดงเฉพาะ Admin) */}
         {isAdmin && (
           <div className="bg-white rounded-2xl shadow p-4 sm:p-5 border border-red-100">
@@ -1677,9 +1776,7 @@ export default function AdminPage() {
               </button>
             </div>
           </div>
-        )}
-      </div>
-
+             )}
       {/* หน้าต่างแลกของรางวัล */}
       <RedeemRewardDialog
         isOpen={selectedMemberForRedeem !== null}
