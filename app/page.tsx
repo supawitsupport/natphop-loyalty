@@ -90,6 +90,7 @@ function formatThaiDateTime(dateStr?: string | null) {
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"earn" | "check">("earn");
   const [storeMode, setStoreMode] = useState<StoreMode>("points_only");
+  const [pointsPerBaht, setPointsPerBaht] = useState<number>(50);
   const [activeCampaign, setActiveCampaign] = useState<OpenCampaign | null>(
     null
   );
@@ -117,15 +118,15 @@ export default function HomePage() {
     nickname: string;
     contact: string;
     points: number;
-    limitReached?: boolean;
-    limitCount?: number;
+    pendingPoints?: number;
+    submittedPoints?: number;
     checkOnly?: boolean;
     guestOnly?: boolean;
     raffleSubmittedTickets?: number;
     raffleOnlyMode?: boolean;
   } | null>(null);
 
-  // โหลดข้อมูลล่าสุดที่เคยสแกน + โหมดหน้าร้าน + ของรางวัล + รอบจับฉลากที่เปิดอยู่
+  // โหลดข้อมูลล่าสุดที่เคยสแกน + โหมดหน้าร้าน + เรทแต้ม + ของรางวัล + รอบจับฉลากที่เปิดอยู่
   useEffect(() => {
     const raw = localStorage.getItem("natphop_last_member");
     if (raw) {
@@ -145,7 +146,7 @@ export default function HomePage() {
     const fetchInitial = async () => {
       const today = new Date().toISOString().split("T")[0];
 
-      const [modeRes, campRes, rewardRes] = await Promise.all([
+      const [modeRes, campRes, rewardRes, ppbRes] = await Promise.all([
         supabase
           .from("store_settings")
           .select("active_mode")
@@ -163,10 +164,22 @@ export default function HomePage() {
           .select("*")
           .eq("is_active", true)
           .order("points_required", { ascending: true }),
+        supabase
+          .from("settings")
+          .select("value")
+          .eq("key", "points_per_baht")
+          .maybeSingle(),
       ]);
 
       if (modeRes.data?.active_mode) {
         setStoreMode(modeRes.data.active_mode as StoreMode);
+      }
+
+      if (ppbRes.data?.value) {
+        const parsed = parseInt(String(ppbRes.data.value), 10);
+        if (!isNaN(parsed) && parsed > 0) {
+          setPointsPerBaht(parsed);
+        }
       }
 
       if (campRes.data) {
@@ -185,6 +198,18 @@ export default function HomePage() {
 
     fetchInitial();
   }, []);
+
+  // ดึงยอดแต้มที่ยังรออนุมัติของสมาชิกคนนั้น
+  const fetchPendingPoints = async (memberId: string) => {
+    const { data, error: err } = await supabase
+      .from("point_logs")
+      .select("change_amount")
+      .eq("member_id", memberId)
+      .eq("approval_status", "pending");
+
+    if (err || !data) return 0;
+    return data.reduce((sum, row) => sum + (row.change_amount || 0), 0);
+  };
 
   // ดึงประวัติการแลกของรางวัลของสมาชิกคนนั้น
   const fetchRedemptionHistory = async (memberId: string) => {
@@ -295,14 +320,16 @@ export default function HomePage() {
             "ไม่พบข้อมูลสมาชิก กรุณาตรวจสอบเบอร์มือถือหรืออีเมลอีกครั้งครับ"
           );
         } else {
-          await Promise.all([
+          const [, , pendingPts] = await Promise.all([
             fetchRedemptionHistory(existingMember.id),
             fetchRaffleSummaries(existingMember.id),
+            fetchPendingPoints(existingMember.id),
           ]);
           setResult({
             nickname: existingMember.nickname,
             contact: existingMember.contact,
             points: existingMember.points || 0,
+            pendingPoints: pendingPts,
             checkOnly: true,
           });
         }
@@ -412,13 +439,27 @@ export default function HomePage() {
       return;
     }
 
+    const parsedAmt = parseInt(purchaseAmount, 10) || 0;
+    const needsPointsInput = storeMode === "points_only" || storeMode === "both";
     const needsRaffleInput =
       (storeMode === "raffle_only" || storeMode === "both") && activeCampaign;
-    const parsedAmt = parseInt(purchaseAmount, 10) || 0;
+
+    const calculatedPoints =
+      needsPointsInput && parsedAmt >= pointsPerBaht
+        ? Math.floor(parsedAmt / pointsPerBaht)
+        : 0;
+
     const calculatedTickets =
       needsRaffleInput && activeCampaign && parsedAmt >= activeCampaign.min_amount
         ? Math.floor(parsedAmt / activeCampaign.min_amount)
         : 0;
+
+    if (needsPointsInput && calculatedPoints <= 0) {
+      setError(
+        `กรุณากรอกยอดซื้ออย่างน้อย ${pointsPerBaht} บาท เพื่อรับ 1 แต้มครับ`
+      );
+      return;
+    }
 
     if (storeMode === "raffle_only" && activeCampaign && calculatedTickets <= 0) {
       setError(
@@ -431,7 +472,7 @@ export default function HomePage() {
     setLoading(true);
 
     try {
-      // ค้นหาหรือสร้างสมาชิกเดิม
+      // ค้นหาหรือสร้างสมาชิกเดิม (สมาชิกใหม่เริ่มที่ 0 แต้ม รออนุมัติจากร้านก่อน)
       const { data: existingMember, error: fetchError } = await supabase
         .from("members")
         .select("*")
@@ -454,81 +495,32 @@ export default function HomePage() {
           return;
         }
       } else {
-        // สร้างสมาชิกใหม่ (ถ้าเป็น raffle_only จะเริ่มที่ 0 แต้ม)
-        const initialPoints = storeMode === "raffle_only" ? 0 : 1;
         const { data: newMember, error: insertError } = await supabase
           .from("members")
           .insert({
             nickname: cleanNickname,
             contact: normalizedContact,
-            points: initialPoints,
+            points: 0,
           })
           .select()
           .single();
 
         if (insertError) throw insertError;
         memberRecord = newMember;
-
-        if (initialPoints > 0) {
-          await supabase.from("point_logs").insert({
-            member_id: newMember.id,
-            change_amount: 1,
-            note: "ลูกค้าสแกนสะสมแต้ม (+1)",
-          });
-        }
       }
 
-      let limitReached = false;
-      let limitCount = 1;
-      let currentPoints = memberRecord.points || 0;
-
-      // บวกแต้มเฉพาะโหมด points_only และ both (กรณีเป็นสมาชิกเดิม)
-      if (storeMode !== "raffle_only" && existingMember) {
-        const { data: settingData } = await supabase
-          .from("settings")
-          .select("value")
-          .eq("key", "daily_scan_limit")
-          .maybeSingle();
-
-        if (settingData && settingData.value !== undefined) {
-          const parsed = parseInt(String(settingData.value), 10);
-          if (!isNaN(parsed)) limitCount = parsed;
-        }
-
-        if (limitCount > 0) {
-          const startOfDay = new Date();
-          startOfDay.setHours(0, 0, 0, 0);
-
-          const { count } = await supabase
-            .from("point_logs")
-            .select("*", { count: "exact", head: true })
-            .eq("member_id", existingMember.id)
-            .eq("note", "ลูกค้าสแกนสะสมแต้ม (+1)")
-            .gte("created_at", startOfDay.toISOString());
-
-          if ((count ?? 0) >= limitCount) {
-            limitReached = true;
-          }
-        }
-
-        if (!limitReached) {
-          currentPoints = (existingMember.points || 0) + 1;
-          const { error: updateError } = await supabase
-            .from("members")
-            .update({
-              points: currentPoints,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", existingMember.id);
-
-          if (updateError) throw updateError;
-
-          await supabase.from("point_logs").insert({
-            member_id: existingMember.id,
-            change_amount: 1,
-            note: "ลูกค้าสแกนสะสมแต้ม (+1)",
-          });
-        }
+      // ส่งยอดซื้อขอรับแต้มเข้า point_logs (สถานะ รออนุมัติ)
+      let submittedPoints = 0;
+      if (needsPointsInput && calculatedPoints > 0) {
+        const { error: ptErr } = await supabase.from("point_logs").insert({
+          member_id: memberRecord.id,
+          change_amount: calculatedPoints,
+          purchase_amount: parsedAmt,
+          note: `ลูกค้ากรอกยอดซื้อ ${parsedAmt.toLocaleString()} บาท (ขอรับ +${calculatedPoints} แต้ม)`,
+          approval_status: "pending",
+        });
+        if (ptErr) throw ptErr;
+        submittedPoints = calculatedPoints;
       }
 
       // ส่งยอดซื้อเข้าระบบจับฉลาก (สถานะ รออนุมัติ) หากอยู่ในโหมด raffle_only หรือ both
@@ -552,17 +544,18 @@ export default function HomePage() {
 
       saveMemberToDevice(memberRecord.nickname, memberRecord.contact);
       setPurchaseAmount("");
-      await Promise.all([
+      const [, , pendingPts] = await Promise.all([
         fetchRedemptionHistory(memberRecord.id),
         fetchRaffleSummaries(memberRecord.id),
+        fetchPendingPoints(memberRecord.id),
       ]);
 
       setResult({
         nickname: memberRecord.nickname,
         contact: memberRecord.contact,
-        points: currentPoints,
-        limitReached: storeMode !== "raffle_only" ? limitReached : false,
-        limitCount,
+        points: memberRecord.points || 0,
+        pendingPoints: pendingPts,
+        submittedPoints,
         raffleSubmittedTickets: submittedTickets,
         raffleOnlyMode: storeMode === "raffle_only",
       });
@@ -578,6 +571,19 @@ export default function HomePage() {
   const eligibleRewardsCount =
     result && !result.guestOnly
       ? rewards.filter((r) => result.points >= r.points_required).length
+      : 0;
+
+  const previewAmount = parseInt(purchaseAmount, 10) || 0;
+  const previewPoints =
+    (storeMode === "points_only" || storeMode === "both") &&
+    previewAmount >= pointsPerBaht
+      ? Math.floor(previewAmount / pointsPerBaht)
+      : 0;
+  const previewTickets =
+    (storeMode === "raffle_only" || storeMode === "both") &&
+    activeCampaign &&
+    previewAmount >= activeCampaign.min_amount
+      ? Math.floor(previewAmount / activeCampaign.min_amount)
       : 0;
 
   return (
@@ -604,16 +610,10 @@ export default function HomePage() {
               className={`w-16 h-16 mx-auto rounded-full flex items-center justify-center text-3xl ${
                 result.checkOnly
                   ? "bg-orange-100 text-orange-600"
-                  : result.limitReached && !result.raffleSubmittedTickets
-                  ? "bg-amber-100 text-amber-600"
                   : "bg-green-100 text-green-600"
               }`}
             >
-              {result.checkOnly
-                ? "🔍"
-                : result.limitReached && !result.raffleSubmittedTickets
-                ? "⏳"
-                : "✓"}
+              {result.checkOnly ? "🔍" : "✓"}
             </div>
 
             <div>
@@ -622,11 +622,7 @@ export default function HomePage() {
                   ? "ผลการค้นหาสิทธิ์จับฉลาก"
                   : result.checkOnly
                   ? "ข้อมูลแต้มสะสม & สิทธิ์ของคุณ"
-                  : result.raffleOnlyMode
-                  ? "ส่งยอดซื้อเรียบร้อยแล้ว!"
-                  : result.limitReached
-                  ? "วันนี้คุณรับแต้มครบแล้วครับ"
-                  : "บันทึกสำเร็จ!"}
+                  : "ส่งยอดซื้อเรียบร้อยแล้ว!"}
               </h2>
               <p className="text-sm text-gray-600 mt-1">
                 {result.guestOnly ? (
@@ -643,19 +639,20 @@ export default function HomePage() {
                 )}
               </p>
 
-              {result.raffleSubmittedTickets &&
-                result.raffleSubmittedTickets > 0 && (
-                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-3 font-medium">
-                    ⏳ ส่งยอดรับ{" "}
-                    <b>{result.raffleSubmittedTickets} สิทธิ์จับฉลาก</b> แล้ว
-                    <br />
-                    รอทางร้านกดยืนยันสักครู่นะครับ
-                  </p>
-                )}
+              {(result.submittedPoints || 0) > 0 && (
+                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-3 font-medium">
+                  ⏳ ส่งยอดขอรับ <b>+{result.submittedPoints} แต้มสะสม</b> แล้ว
+                  <br />
+                  รอทางร้านกดยืนยันสักครู่นะครับ
+                </p>
+              )}
 
-              {result.limitReached && (
-                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-3">
-                  จำกัดการสแกนรับแต้ม {result.limitCount} ครั้งต่อวัน
+              {(result.raffleSubmittedTickets || 0) > 0 && (
+                <p className="text-xs text-purple-800 bg-purple-50 border border-purple-200 rounded-xl px-3 py-2.5 mt-2 font-medium">
+                  ⏳ ส่งยอดรับ{" "}
+                  <b>{result.raffleSubmittedTickets} สิทธิ์จับฉลาก</b> แล้ว
+                  <br />
+                  รอทางร้านกดยืนยันสักครู่นะครับ
                 </p>
               )}
             </div>
@@ -670,6 +667,11 @@ export default function HomePage() {
                     แต้ม
                   </span>
                 </p>
+                {(result.pendingPoints || 0) > 0 && (
+                  <p className="text-xs font-semibold text-amber-700 bg-amber-100/80 inline-block px-3 py-1 rounded-full mt-2">
+                    ⏳ รออนุมัติ +{result.pendingPoints} แต้ม
+                  </p>
+                )}
                 {eligibleRewardsCount > 0 ? (
                   <p className="text-xs text-green-700 font-medium mt-2">
                     🎉 คุณมีสิทธิ์แลกของรางวัลได้{" "}
@@ -974,33 +976,65 @@ export default function HomePage() {
                   </p>
                 </div>
 
-                {/* แสดงช่องยอดซื้อเมื่อเปิดโหมดจับฉลากหรือเปิดคู่กัน และมีรอบที่เปิดอยู่ */}
-                {(storeMode === "raffle_only" || storeMode === "both") &&
-                  activeCampaign && (
-                    <div className="bg-purple-50 border border-purple-200 rounded-2xl p-4 space-y-2">
-                      <p className="text-xs font-bold text-purple-800">
-                        🎟️ รอบจับฉลาก: {activeCampaign.title}
-                      </p>
-                      <label className="block text-xs font-medium text-gray-700">
-                        ยอดซื้อครั้งนี้ (บาท){" "}
-                        {storeMode === "raffle_only" && (
-                          <span className="text-red-500">*</span>
-                        )}
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={purchaseAmount}
-                        onChange={(e) => setPurchaseAmount(e.target.value)}
-                        placeholder={`ขั้นต่ำ ${activeCampaign.min_amount} บาท = 1 สิทธิ์`}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-purple-300 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-800 text-sm"
-                      />
-                      <p className="text-[11px] text-purple-700">
-                        ทุกๆ {activeCampaign.min_amount} บาท = 1 สิทธิ์
-                        (ส่งยอดรอร้านค้ากดอนุมัติ)
-                      </p>
-                    </div>
-                  )}
+                {/* ช่องกรอกยอดซื้อจริง (ใช้คำนวณแต้มสะสม และ/หรือ สิทธิ์จับฉลาก) */}
+                <div
+                  className={`rounded-2xl p-4 space-y-2 border ${
+                    storeMode === "raffle_only"
+                      ? "bg-purple-50 border-purple-200"
+                      : "bg-orange-50 border-orange-200"
+                  }`}
+                >
+                  <p
+                    className={`text-xs font-bold ${
+                      storeMode === "raffle_only"
+                        ? "text-purple-800"
+                        : "text-orange-800"
+                    }`}
+                  >
+                    {storeMode === "raffle_only" && activeCampaign
+                      ? `🎟️ รอบจับฉลาก: ${activeCampaign.title}`
+                      : storeMode === "both" && activeCampaign
+                      ? `⭐ สะสมแต้ม & 🎟️ ${activeCampaign.title}`
+                      : `⭐ สะสมแต้ม: ทุกๆ ${pointsPerBaht} บาท = 1 แต้ม`}
+                  </p>
+                  <label className="block text-xs font-medium text-gray-700">
+                    ยอดซื้อครั้งนี้ (บาท) <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={purchaseAmount}
+                    onChange={(e) => setPurchaseAmount(e.target.value)}
+                    placeholder={
+                      storeMode === "raffle_only" && activeCampaign
+                        ? `ขั้นต่ำ ${activeCampaign.min_amount} บาท`
+                        : `ขั้นต่ำ ${pointsPerBaht} บาท`
+                    }
+                    className={`w-full px-3.5 py-2.5 rounded-xl border bg-white focus:outline-none focus:ring-2 text-gray-800 text-sm ${
+                      storeMode === "raffle_only"
+                        ? "border-purple-300 focus:ring-purple-500"
+                        : "border-orange-300 focus:ring-orange-500"
+                    }`}
+                  />
+
+                  {/* แสดงพรีวิวแต้ม/สิทธิ์ที่จะได้รับแบบเรียลไทม์ */}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {(storeMode === "points_only" || storeMode === "both") && (
+                      <span className="inline-block bg-white border border-orange-200 text-orange-700 text-xs font-bold px-2.5 py-1 rounded-full">
+                        จะได้รับ +{previewPoints} แต้ม
+                      </span>
+                    )}
+                    {(storeMode === "raffle_only" || storeMode === "both") &&
+                      activeCampaign && (
+                        <span className="inline-block bg-white border border-purple-200 text-purple-700 text-xs font-bold px-2.5 py-1 rounded-full">
+                          จะได้รับ +{previewTickets} สิทธิ์จับฉลาก
+                        </span>
+                      )}
+                  </div>
+                  <p className="text-[11px] text-gray-500">
+                    ส่งยอดแล้วรอทางร้านกดยืนยันสักครู่นะครับ
+                  </p>
+                </div>
 
                 <button
                   type="submit"
@@ -1012,8 +1046,8 @@ export default function HomePage() {
                     : storeMode === "raffle_only"
                     ? "ส่งยอดขอรับสิทธิ์จับฉลาก"
                     : storeMode === "both"
-                    ? "บันทึกแต้ม & ส่งยอดจับฉลาก"
-                    : "บันทึก & รับแต้มสะสม"}
+                    ? "ส่งยอดรับแต้ม & สิทธิ์จับฉลาก"
+                    : "ส่งยอดขอรับแต้มสะสม"}
                 </button>
 
                 {error && (

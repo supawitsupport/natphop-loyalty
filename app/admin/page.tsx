@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import type { User } from "@supabase/supabase-js";
@@ -19,6 +19,8 @@ type PointLog = {
   id: string;
   member_id: string;
   change_amount: number;
+  purchase_amount?: number | null;
+  approval_status?: "pending" | "approved" | null;
   note: string | null;
   created_at: string;
 };
@@ -70,19 +72,23 @@ export default function AdminPage() {
 
   const [members, setMembers] = useState<Member[]>([]);
   const [logs, setLogs] = useState<PointLog[]>([]);
+  const [pendingPointLogs, setPendingPointLogs] = useState<PointLog[]>([]);
+  const [lifetimePointsMap, setLifetimePointsMap] = useState(new Map());
   const [team, setTeam] = useState<AdminUser[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [statusText, setStatusText] = useState("กำลังเชื่อมต่อแจ้งเตือนสด...");
-  // ค่าเริ่มต้นเป็นเปิดเสียงแจ้งเตือน (true)
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [latestAlert, setLatestAlert] = useState<string | null>(null);
 
   const [dailyLimit, setDailyLimit] = useState<number>(1);
   const [savingLimit, setSavingLimit] = useState(false);
+
+  const [pointsPerBaht, setPointsPerBaht] = useState<string>("50");
+  const [savingRate, setSavingRate] = useState(false);
+
   const [showLogs, setShowLogs] = useState(false);
 
-  // State สำหรับเปิดหน้าต่างแลกของรางวัล และเก็บแต้มขั้นต่ำของของรางวัลที่เปิดใช้งาน
   const [selectedMemberForRedeem, setSelectedMemberForRedeem] =
     useState<Member | null>(null);
   const [minPointsRequired, setMinPointsRequired] = useState<number | null>(
@@ -91,7 +97,6 @@ export default function AdminPage() {
 
   const audioCtxRef = useRef<AudioContext | null>(null);
 
-  // โหลดค่าเปิด/ปิดเสียงที่เคยบันทึกไว้ (ถ้าไม่เคยกดปิด จะเปิดเป็นค่าเริ่มต้น)
   useEffect(() => {
     const savedSound = localStorage.getItem("natphop_admin_sound");
     if (savedSound === "false") {
@@ -101,7 +106,6 @@ export default function AdminPage() {
     }
   }, []);
 
-  // ปลดล็อกเสียงอัตโนมัติเมื่อแอดมินแตะ/คลิกหน้าจอครั้งแรก
   useEffect(() => {
     const unlockAudio = () => {
       try {
@@ -217,6 +221,7 @@ export default function AdminPage() {
     setRole(null);
     setMembers([]);
     setLogs([]);
+    setPendingPointLogs([]);
     setTeam([]);
   };
 
@@ -252,7 +257,15 @@ export default function AdminPage() {
   const fetchMembersAndLogs = async () => {
     setLoading(true);
     const today = new Date().toISOString().split("T")[0];
-    const [membersRes, logsRes, settingRes, rewardsRes] = await Promise.all([
+    const [
+      membersRes,
+      logsRes,
+      pendingRes,
+      earnedRes,
+      settingRes,
+      ppbRes,
+      rewardsRes,
+    ] = await Promise.all([
       supabase
         .from("members")
         .select("*")
@@ -260,12 +273,27 @@ export default function AdminPage() {
       supabase
         .from("point_logs")
         .select("*")
+        .neq("approval_status", "pending")
         .order("created_at", { ascending: false })
         .limit(50),
+      supabase
+        .from("point_logs")
+        .select("*")
+        .eq("approval_status", "pending")
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("point_logs")
+        .select("member_id, change_amount, approval_status")
+        .gt("change_amount", 0),
       supabase
         .from("settings")
         .select("value")
         .eq("key", "daily_scan_limit")
+        .maybeSingle(),
+      supabase
+        .from("settings")
+        .select("value")
+        .eq("key", "points_per_baht")
         .maybeSingle(),
       supabase
         .from("rewards")
@@ -279,9 +307,24 @@ export default function AdminPage() {
     if (!logsRes.error && logsRes.data) {
       setLogs(logsRes.data as PointLog[]);
     }
+    if (!pendingRes.error && pendingRes.data) {
+      setPendingPointLogs(pendingRes.data as PointLog[]);
+    }
+    if (!earnedRes.error && earnedRes.data) {
+      const map = new Map<string, number>();
+      for (const row of earnedRes.data) {
+        if (row.approval_status === "pending") continue;
+        const prev = map.get(row.member_id) || 0;
+        map.set(row.member_id, prev + (row.change_amount || 0));
+      }
+      setLifetimePointsMap(map);
+    }
     if (!settingRes.error && settingRes.data?.value !== undefined) {
       const parsed = parseInt(String(settingRes.data.value), 10);
       if (!isNaN(parsed)) setDailyLimit(parsed);
+    }
+    if (!ppbRes.error && ppbRes.data?.value !== undefined) {
+      setPointsPerBaht(String(ppbRes.data.value));
     }
     if (!rewardsRes.error && rewardsRes.data) {
       const activeRewards = rewardsRes.data.filter((r) => {
@@ -325,10 +368,15 @@ export default function AdminPage() {
         { event: "INSERT", schema: "public", table: "point_logs" },
         (payload) => {
           fetchMembersAndLogs();
+          const isPending = payload.new?.approval_status === "pending";
           const note = payload.new?.note || "มีการอัปเดตแต้มใหม่";
           const amount = payload.new?.change_amount ?? 0;
-          setLatestAlert(`${note} (${amount > 0 ? `+${amount}` : amount} แต้ม)`);
-          setTimeout(() => setLatestAlert(null), 5000);
+          setLatestAlert(
+            isPending
+              ? `⏳ มีรายการขอรับแต้มรออนุมัติใหม่: ${note}`
+              : `${note} (${amount > 0 ? `+${amount}` : amount} แต้ม)`
+          );
+          setTimeout(() => setLatestAlert(null), 6000);
           if (soundEnabled) {
             playNotificationSound();
           }
@@ -370,7 +418,6 @@ export default function AdminPage() {
     }
   };
 
-  // บันทึกค่าจำกัดการสแกนต่อวัน
   const handleSaveDailyLimit = async (newLimit: number) => {
     if (role !== "admin") return;
     setSavingLimit(true);
@@ -387,6 +434,92 @@ export default function AdminPage() {
       alert(`บันทึกการตั้งค่าไม่สำเร็จ: ${error.message}`);
     }
     setSavingLimit(false);
+  };
+
+  const handleSavePointsRate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (role !== "admin") return;
+    const val = Math.max(1, parseInt(pointsPerBaht, 10) || 50);
+    setSavingRate(true);
+
+    const { error } = await supabase
+      .from("settings")
+      .upsert(
+        { key: "points_per_baht", value: String(val) },
+        { onConflict: "key" }
+      );
+
+    if (error) {
+      alert(`บันทึกเรทแต้มไม่สำเร็จ: ${error.message}`);
+    } else {
+      setPointsPerBaht(String(val));
+      setLatestAlert(`บันทึกเงื่อนไขใหม่เรียบร้อย: ทุกๆ ${val} บาท = 1 แต้ม`);
+      setTimeout(() => setLatestAlert(null), 4000);
+    }
+    setSavingRate(false);
+  };
+
+  // อนุมัติแต้มจากยอดซื้อที่ลูกค้าส่งเข้ามา
+  const handleApprovePointLog = async (log: PointLog) => {
+    const member = members.find((m) => m.id === log.member_id);
+    if (!member) {
+      alert("ไม่พบข้อมูลสมาชิกของรายการนี้");
+      return;
+    }
+
+    const newPoints = (member.points || 0) + log.change_amount;
+
+    const { error: memErr } = await supabase
+      .from("members")
+      .update({
+        points: newPoints,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", member.id);
+
+    if (memErr) {
+      alert(`อัปเดตแต้มสมาชิกไม่สำเร็จ: ${memErr.message}`);
+      return;
+    }
+
+    const { error: logErr } = await supabase
+      .from("point_logs")
+      .update({
+        approval_status: "approved",
+        note: `อนุมัติแล้ว: ยอดซื้อ ${(log.purchase_amount || 0).toLocaleString()} บาท (+${log.change_amount} แต้ม)`,
+      })
+      .eq("id", log.id);
+
+    if (logErr) {
+      alert(`อัปเดตสถานะรายการไม่สำเร็จ: ${logErr.message}`);
+      return;
+    }
+
+    setLatestAlert(
+      `✅ อนุมัติ +${log.change_amount} แต้ม ให้คุณ${member.nickname} เรียบร้อย!`
+    );
+    setTimeout(() => setLatestAlert(null), 4000);
+    fetchMembersAndLogs();
+  };
+
+  // ปฏิเสธ/ลบรายการขอรับแต้มที่รออนุมัติ
+  const handleRejectPointLog = async (log: PointLog) => {
+    const ok = window.confirm(
+      `ต้องการปฏิเสธและลบรายการขอรับ +${log.change_amount} แต้มนี้ใช่หรือไม่?`
+    );
+    if (!ok) return;
+
+    const { error } = await supabase
+      .from("point_logs")
+      .delete()
+      .eq("id", log.id);
+
+    if (error) {
+      alert(`ลบรายการไม่สำเร็จ: ${error.message}`);
+      return;
+    }
+
+    fetchMembersAndLogs();
   };
 
   const handleUpdatePoints = async (
@@ -415,6 +548,7 @@ export default function AdminPage() {
       member_id: member.id,
       change_amount: delta,
       note,
+      approval_status: "approved",
     });
 
     fetchMembersAndLogs();
@@ -446,6 +580,7 @@ export default function AdminPage() {
       member_id: member.id,
       change_amount: -member.points,
       note: "แอดมินรีเซ็ตแต้มเป็น 0",
+      approval_status: "approved",
     });
 
     fetchMembersAndLogs();
@@ -574,15 +709,21 @@ export default function AdminPage() {
     fetchTeam();
   };
 
-  const memberMap = new Map(members.map((m) => [m.id, m]));
-  const lastActivityMap = new Map<string, string>();
-  for (const log of logs) {
-    if (!lastActivityMap.has(log.member_id)) {
-      lastActivityMap.set(log.member_id, log.created_at);
-    }
-  }
+  const memberMap = useMemo(
+    () => new Map(members.map((m) => [m.id, m])),
+    [members]
+  );
 
-  // ค้นหาได้ทั้งชื่อ, เบอร์แบบไม่มีขีด, และเบอร์แบบมีขีด
+  const lastActivityMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const log of logs) {
+      if (!map.has(log.member_id)) {
+        map.set(log.member_id, log.created_at);
+      }
+    }
+    return map;
+  }, [logs]);
+
   const filteredMembers = members.filter((m) => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
@@ -601,7 +742,9 @@ export default function AdminPage() {
   if (authLoading) {
     return (
       <main className="min-h-screen bg-[#FFF7ED] flex items-center justify-center p-4">
-        <p className="text-gray-600 font-medium">กำลังตรวจสอบสิทธิ์เข้าใช้งาน...</p>
+        <p className="text-gray-600 font-medium">
+          กำลังตรวจสอบสิทธิ์เข้าใช้งาน...
+        </p>
       </main>
     );
   }
@@ -660,7 +803,8 @@ export default function AdminPage() {
             รอเจ้าของร้านอนุมัติสิทธิ์
           </h1>
           <p className="text-sm text-gray-600 mt-2">
-            บัญชี <span className="font-semibold text-gray-800">{user.email}</span>{" "}
+            บัญชี{" "}
+            <span className="font-semibold text-gray-800">{user.email}</span>{" "}
             ได้ส่งคำขอเข้าใช้งานระบบหลังบ้านแล้ว
           </p>
           <p className="text-xs text-gray-500 mt-2 mb-6">
@@ -703,11 +847,12 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* แถบเตือนพนักงานลงทะเบียนใหม่รออนุมัติ (แสดงเฉพาะ Admin) */}
+        {/* แถบเตือนพนักงานลงทะเบียนใหม่รออนุมัติ */}
         {isAdmin && pendingCount > 0 && (
           <div className="bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-2xl shadow-sm flex items-center justify-between gap-2 text-sm">
             <span className="font-semibold">
-              ⏳ มีพนักงานลงทะเบียนรออนุมัติสิทธิ์ {pendingCount} คน (เลื่อนลงไปกดอนุมัติที่ส่วนจัดการทีมงานได้เลย)
+              ⏳ มีพนักงานลงทะเบียนรออนุมัติสิทธิ์ {pendingCount} คน
+              (เลื่อนลงไปกดอนุมัติที่ส่วนจัดการทีมงานได้เลย)
             </span>
           </div>
         )}
@@ -742,12 +887,13 @@ export default function AdminPage() {
               >
                 🎁 จัดการของรางวัล
               </Link>
-            )}<Link
-    href="/admin/raffle"
-    className="flex-1 sm:flex-none text-center px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm bg-purple-600 hover:bg-purple-700 text-white transition shadow-sm"
-  >
-    🎉 ระบบจับฉลาก
-  </Link>
+            )}
+            <Link
+              href="/admin/raffle"
+              className="flex-1 sm:flex-none text-center px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm bg-purple-600 hover:bg-purple-700 text-white transition shadow-sm whitespace-nowrap"
+            >
+              🎉 ระบบจับฉลาก
+            </Link>
             <button
               onClick={handleToggleSound}
               className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm text-white transition cursor-pointer whitespace-nowrap ${
@@ -768,7 +914,7 @@ export default function AdminPage() {
         </div>
 
         {/* สรุปยอด */}
-        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
           <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
             <p className="text-xs sm:text-sm text-gray-500">สมาชิกทั้งหมด</p>
             <p className="text-2xl sm:text-3xl font-bold text-gray-800 mt-1">
@@ -779,7 +925,9 @@ export default function AdminPage() {
             </p>
           </div>
           <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
-            <p className="text-xs sm:text-sm text-gray-500">แต้มสะสมรวม</p>
+            <p className="text-xs sm:text-sm text-gray-500">
+              แต้มคงเหลือรวม
+            </p>
             <p className="text-2xl sm:text-3xl font-bold text-orange-600 mt-1">
               {totalPoints}{" "}
               <span className="text-sm sm:text-base font-normal text-gray-500">
@@ -787,47 +935,160 @@ export default function AdminPage() {
               </span>
             </p>
           </div>
+          <div className="bg-white rounded-2xl shadow p-4 sm:p-5 col-span-2 sm:col-span-1">
+            <p className="text-xs sm:text-sm text-gray-500">
+              รายการขอรับแต้มรออนุมัติ
+            </p>
+            <p
+              className={`text-2xl sm:text-3xl font-bold mt-1 ${
+                pendingPointLogs.length > 0 ? "text-amber-600" : "text-gray-400"
+              }`}
+            >
+              {pendingPointLogs.length}{" "}
+              <span className="text-sm sm:text-base font-normal text-gray-500">
+                รายการ
+              </span>
+            </p>
+          </div>
         </div>
 
-        {/* ตั้งค่าป้องกันการสแกนปั๊มแต้มซ้ำ (เฉพาะ Admin) */}
-        {isAdmin && (
-          <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-gray-800">
-                  🛡️ ตั้งค่าป้องกันการสแกนปั๊มแต้มซ้ำ
-                </h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  กำหนดจำนวนครั้งสูงสุดที่ลูกค้า 1 เบอร์ สามารถสแกนรับแต้มเองได้ต่อ 1 วัน
-                </p>
-              </div>
-              <span className="text-xs font-semibold text-orange-700 bg-orange-50 px-3 py-1 rounded-full self-start sm:self-center">
-                {savingLimit
-                  ? "กำลังบันทึก..."
-                  : dailyLimit === 0
-                  ? "ปัจจุบัน: ไม่จำกัด"
-                  : `ปัจจุบัน: วันละ ${dailyLimit} ครั้ง`}
-              </span>
+        {/* กล่องอนุมัติแต้มจากยอดซื้อ (แสดงเด่นด้านบนเมื่อมีรายการรออนุมัติ) */}
+        {pendingPointLogs.length > 0 && (
+          <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl shadow p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base sm:text-lg font-bold text-amber-900">
+                ⏳ อนุมัติแต้มจากยอดซื้อ ({pendingPointLogs.length} รายการ)
+              </h2>
+              <button
+                onClick={fetchMembersAndLogs}
+                className="text-xs font-semibold text-amber-800 bg-white border border-amber-300 px-3 py-1 rounded-xl cursor-pointer"
+              >
+                รีเฟรช
+              </button>
             </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {LIMIT_OPTIONS.map((opt) => {
-                const isActive = dailyLimit === opt.value;
+            <div className="space-y-2">
+              {pendingPointLogs.map((log) => {
+                const m = memberMap.get(log.member_id);
                 return (
-                  <button
-                    key={opt.value}
-                    disabled={savingLimit}
-                    onClick={() => handleSaveDailyLimit(opt.value)}
-                    className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer border ${
-                      isActive
-                        ? "bg-orange-500 text-white border-orange-500 shadow-sm"
-                        : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-orange-50 hover:border-orange-200"
-                    }`}
+                  <div
+                    key={log.id}
+                    className="bg-white border border-amber-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                   >
-                    {opt.label}
-                  </button>
+                    <div className="min-w-0">
+                      <p className="font-bold text-gray-800 text-sm">
+                        {m
+                          ? `คุณ${m.nickname} (${formatContact(m.contact)})`
+                          : "ไม่พบข้อมูลสมาชิก"}
+                      </p>
+                      <p className="text-xs text-gray-600 mt-0.5">
+                        ยอดซื้อ:{" "}
+                        <b className="text-gray-800">
+                          {(log.purchase_amount || 0).toLocaleString()} บาท
+                        </b>{" "}
+                        • ขอรับ{" "}
+                        <b className="text-orange-600">
+                          +{log.change_amount} แต้ม
+                        </b>
+                      </p>
+                      <p className="text-[11px] text-gray-400 mt-0.5">
+                        {formatThaiDateTime(log.created_at)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => handleApprovePointLog(log)}
+                        className="flex-1 sm:flex-none bg-green-600 hover:bg-green-700 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer transition"
+                      >
+                        ✅ อนุมัติ +{log.change_amount} แต้ม
+                      </button>
+                      <button
+                        onClick={() => handleRejectPointLog(log)}
+                        className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-semibold px-3 py-2 rounded-xl cursor-pointer transition"
+                      >
+                        ปฏิเสธ
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {/* ตั้งค่าเรทแต้ม & ป้องกันสแกนซ้ำ (เฉพาะ Admin) */}
+        {isAdmin && (
+          <div className="grid md:grid-cols-2 gap-4">
+            <form
+              onSubmit={handleSavePointsRate}
+              className="bg-white rounded-2xl shadow p-4 sm:p-5 space-y-3"
+            >
+              <div>
+                <h2 className="text-base font-bold text-gray-800">
+                  💰 ตั้งค่าอัตราการให้แต้มสะสม
+                </h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  ลูกค้าซื้อครบกี่บาทจะได้ 1 แต้ม (ค่าเริ่มต้น 50 บาท = 1 แต้ม)
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-gray-600 whitespace-nowrap">
+                  ทุกๆ
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  value={pointsPerBaht}
+                  onChange={(e) => setPointsPerBaht(e.target.value)}
+                  className="w-24 px-3 py-2 rounded-xl border border-gray-300 text-sm font-bold text-center text-gray-800"
+                />
+                <span className="text-sm text-gray-600 whitespace-nowrap">
+                  บาท = 1 แต้ม
+                </span>
+                <button
+                  type="submit"
+                  disabled={savingRate}
+                  className="ml-auto bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer disabled:opacity-60"
+                >
+                  {savingRate ? "กำลังบันทึก..." : "บันทึก"}
+                </button>
+              </div>
+            </form>
+
+            <div className="bg-white rounded-2xl shadow p-4 sm:p-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-gray-800">
+                    🛡️ จำกัดการสแกนต่อวัน (โหมดเก่า)
+                  </h2>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {savingLimit
+                      ? "กำลังบันทึก..."
+                      : dailyLimit === 0
+                      ? "ปัจจุบัน: ไม่จำกัด"
+                      : `ปัจจุบัน: วันละ ${dailyLimit} ครั้ง`}
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                {LIMIT_OPTIONS.map((opt) => {
+                  const isActive = dailyLimit === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={savingLimit}
+                      onClick={() => handleSaveDailyLimit(opt.value)}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer border ${
+                        isActive
+                          ? "bg-orange-500 text-white border-orange-500 shadow-sm"
+                          : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-orange-50"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -835,9 +1096,15 @@ export default function AdminPage() {
         {/* รายชื่อสมาชิก & แต้มสะสม */}
         <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-            <h2 className="text-base sm:text-lg font-bold text-gray-800">
-              รายชื่อสมาชิก & แต้มสะสม
-            </h2>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-gray-800">
+                รายชื่อสมาชิก & แต้มสะสม
+              </h2>
+              <p className="text-xs text-gray-500">
+                แสดงทั้ง &quot;แต้มคงเหลือ&quot; และ &quot;แต้มสะสมรวม&quot;
+                (ไม่ถูกหักตอนแลกส่วนลด 50 บาท)
+              </p>
+            </div>
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <input
                 type="text"
@@ -872,6 +1139,8 @@ export default function AdminPage() {
                     lastActivityMap.get(member.id) ||
                     member.updated_at ||
                     member.created_at;
+                  const lifetimePts =
+                    lifetimePointsMap.get(member.id) || member.points || 0;
                   const canRedeem =
                     minPointsRequired !== null &&
                     (member.points || 0) >= minPointsRequired;
@@ -888,6 +1157,9 @@ export default function AdminPage() {
                           <p className="text-sm text-gray-600 break-all">
                             {formatContact(member.contact)}
                           </p>
+                          <p className="text-xs text-purple-700 font-semibold mt-0.5">
+                            สะสมรวมทั้งหมด: {lifetimePts} แต้ม
+                          </p>
                           <p className="text-xs text-gray-400 mt-0.5">
                             ล่าสุด: {formatThaiDateTime(lastTime)}
                           </p>
@@ -897,7 +1169,7 @@ export default function AdminPage() {
                             {member.points}
                           </div>
                           <div className="text-[10px] font-medium mt-0.5">
-                            แต้ม
+                            คงเหลือ
                           </div>
                         </div>
                       </div>
@@ -979,7 +1251,8 @@ export default function AdminPage() {
                     <tr className="border-b border-gray-200 text-sm text-gray-500">
                       <th className="py-3 px-2">ชื่อเล่น</th>
                       <th className="py-3 px-2">เบอร์ / อีเมล</th>
-                      <th className="py-3 px-2 text-center">แต้ม</th>
+                      <th className="py-3 px-2 text-center">แต้มคงเหลือ</th>
+                      <th className="py-3 px-2 text-center">สะสมรวม</th>
                       <th className="py-3 px-2">อัปเดตล่าสุด</th>
                       <th className="py-3 px-2 text-right">จัดการ</th>
                     </tr>
@@ -990,6 +1263,8 @@ export default function AdminPage() {
                         lastActivityMap.get(member.id) ||
                         member.updated_at ||
                         member.created_at;
+                      const lifetimePts =
+                        lifetimePointsMap.get(member.id) || member.points || 0;
                       const canRedeem =
                         minPointsRequired !== null &&
                         (member.points || 0) >= minPointsRequired;
@@ -1006,6 +1281,9 @@ export default function AdminPage() {
                           </td>
                           <td className="py-3 px-2 text-center font-bold text-orange-600 text-lg">
                             {member.points}
+                          </td>
+                          <td className="py-3 px-2 text-center font-semibold text-purple-700">
+                            {lifetimePts}
                           </td>
                           <td className="py-3 px-2 text-xs text-gray-500 whitespace-nowrap">
                             {formatThaiDateTime(lastTime)}
@@ -1409,7 +1687,9 @@ export default function AdminPage() {
         onClose={() => setSelectedMemberForRedeem(null)}
         onSuccess={(_newPoints, rewardTitle) => {
           setLatestAlert(
-            `แลก "${rewardTitle}" ให้คุณ ${selectedMemberForRedeem?.nickname || ""} สำเร็จ!`
+            `แลก "${rewardTitle}" ให้คุณ ${
+              selectedMemberForRedeem?.nickname || ""
+            } สำเร็จ!`
           );
           setTimeout(() => setLatestAlert(null), 5000);
           fetchMembersAndLogs();
