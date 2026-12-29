@@ -4,6 +4,8 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
+type StoreMode = "points_only" | "raffle_only" | "both";
+
 interface Campaign {
   id: string;
   title: string;
@@ -33,6 +35,7 @@ interface RaffleEntry {
   receipt_note?: string | null;
   is_winner: boolean;
   won_at?: string | null;
+  approval_status?: "pending" | "approved";
   created_by_email?: string | null;
   created_at: string;
   members?: {
@@ -79,6 +82,9 @@ function formatThaiDateTime(dateStr?: string | null) {
 
 export default function AdminRafflePage() {
   const [userEmail, setUserEmail] = useState<string>("");
+  const [storeMode, setStoreMode] = useState<StoreMode>("points_only");
+  const [savingMode, setSavingMode] = useState(false);
+
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>("");
   const [members, setMembers] = useState<Member[]>([]);
@@ -142,7 +148,12 @@ export default function AdminRafflePage() {
       setUserEmail(user.email);
     }
 
-    const [campRes, memRes] = await Promise.all([
+    const [modeRes, campRes, memRes] = await Promise.all([
+      supabase
+        .from("store_settings")
+        .select("active_mode")
+        .eq("id", 1)
+        .maybeSingle(),
       supabase
         .from("raffle_campaigns")
         .select("*")
@@ -152,6 +163,10 @@ export default function AdminRafflePage() {
         .select("id, nickname, contact, points")
         .order("nickname", { ascending: true }),
     ]);
+
+    if (modeRes.data?.active_mode) {
+      setStoreMode(modeRes.data.active_mode as StoreMode);
+    }
 
     if (campRes.error) {
       setError(`โหลดรอบจับฉลากไม่สำเร็จ: ${campRes.error.message}`);
@@ -205,6 +220,48 @@ export default function AdminRafflePage() {
   const showSuccess = (msg: string) => {
     setSuccessMsg(msg);
     setTimeout(() => setSuccessMsg(""), 3500);
+  };
+
+  // สลับโหมดหน้าร้าน
+  const handleChangeStoreMode = async (newMode: StoreMode) => {
+    if (newMode === storeMode) return;
+    setSavingMode(true);
+    setError("");
+
+    const { error: err } = await supabase
+      .from("store_settings")
+      .update({ active_mode: newMode, updated_at: new Date().toISOString() })
+      .eq("id", 1);
+
+    if (err) {
+      setError(`เปลี่ยนโหมดหน้าร้านไม่สำเร็จ: ${err.message}`);
+    } else {
+      setStoreMode(newMode);
+      const label =
+        newMode === "points_only"
+          ? "สะสมแต้มอย่างเดียว"
+          : newMode === "raffle_only"
+          ? "จับฉลากอย่างเดียว (ปิดรับแต้ม)"
+          : "เปิดคู่กัน (รับแต้ม + จับฉลาก)";
+      showSuccess(`เปลี่ยนโหมดหน้าลูกค้าเป็น "${label}" เรียบร้อยแล้ว`);
+    }
+    setSavingMode(false);
+  };
+
+  // อนุมัติรายการที่ลูกค้าส่งยอดซื้อเข้ามา
+  const handleApproveEntry = async (entryId: string) => {
+    setError("");
+    const { error: err } = await supabase
+      .from("raffle_entries")
+      .update({ approval_status: "approved" })
+      .eq("id", entryId);
+
+    if (err) {
+      setError(`อนุมัติรายการไม่สำเร็จ: ${err.message}`);
+    } else if (selectedCampaignId) {
+      await fetchEntries(selectedCampaignId);
+      showSuccess("อนุมัติสิทธิ์เข้ากล่องสุ่มเรียบร้อยแล้ว");
+    }
   };
 
   const openCreateCampaign = () => {
@@ -379,6 +436,7 @@ export default function AdminRafflePage() {
               purchase_amount: amt,
               ticket_count: calculatedTickets,
               receipt_note: receiptNote.trim() || null,
+              approval_status: "approved",
               created_by_email: userEmail || null,
             }
           : {
@@ -389,10 +447,11 @@ export default function AdminRafflePage() {
               purchase_amount: amt,
               ticket_count: calculatedTickets,
               receipt_note: receiptNote.trim() || null,
+              approval_status: "approved",
               created_by_email: userEmail || null,
             };
 
-     const { error: err } = await supabase
+      const { error: err } = await supabase
         .from("raffle_entries")
         .insert(payload as Record<string, unknown>);
       if (err) throw err;
@@ -478,15 +537,32 @@ export default function AdminRafflePage() {
     }
   };
 
+  // นับเฉพาะรายการที่อนุมัติแล้วเข้ากล่องสุ่ม
   const poolStats = useMemo(() => {
-    const eligibleEntries = entries.filter((e) => !e.is_winner);
-    const totalTickets = entries.reduce((sum, e) => sum + e.ticket_count, 0);
+    const pendingEntries = entries.filter(
+      (e) => e.approval_status === "pending"
+    );
+    const approvedEntries = entries.filter(
+      (e) => e.approval_status !== "pending"
+    );
+    const eligibleEntries = approvedEntries.filter((e) => !e.is_winner);
+    const totalTickets = approvedEntries.reduce(
+      (sum, e) => sum + e.ticket_count,
+      0
+    );
     const eligibleTickets = eligibleEntries.reduce(
       (sum, e) => sum + e.ticket_count,
       0
     );
-    const winners = entries.filter((e) => e.is_winner);
-    return { eligibleEntries, totalTickets, eligibleTickets, winners };
+    const winners = approvedEntries.filter((e) => e.is_winner);
+    return {
+      pendingEntries,
+      approvedEntries,
+      eligibleEntries,
+      totalTickets,
+      eligibleTickets,
+      winners,
+    };
   }, [entries]);
 
   const handleDrawWinner = async () => {
@@ -569,6 +645,78 @@ export default function AdminRafflePage() {
             ✅ {successMsg}
           </div>
         )}
+
+        {/* สวิตช์สลับโหมดหน้าลูกค้า */}
+        <div className="bg-white rounded-3xl shadow-sm border border-orange-200 p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-gray-800">
+                🎛️ โหมดการทำงานหน้าลูกค้าตอนนี้
+              </h2>
+              <p className="text-xs text-gray-500">
+                เลือกเปิดให้ลูกค้าสแกน QR หน้าเคาน์เตอร์ใช้งานได้ตามช่วงแคมเปญของร้าน
+              </p>
+            </div>
+            {savingMode && (
+              <span className="text-xs text-orange-600 font-semibold">
+                กำลังบันทึก...
+              </span>
+            )}
+          </div>
+          <div className="grid sm:grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              disabled={savingMode}
+              onClick={() => handleChangeStoreMode("points_only")}
+              className={`p-3.5 rounded-2xl border text-left transition cursor-pointer ${
+                storeMode === "points_only"
+                  ? "border-orange-500 bg-orange-50 ring-2 ring-orange-200"
+                  : "border-gray-200 hover:border-orange-300 bg-white"
+              }`}
+            >
+              <div className="font-bold text-sm text-gray-800">
+                ⭐ สะสมแต้มอย่างเดียว
+              </div>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                ปิดช่องกรอกราคาจับฉลากหน้าลูกค้า
+              </p>
+            </button>
+            <button
+              type="button"
+              disabled={savingMode}
+              onClick={() => handleChangeStoreMode("raffle_only")}
+              className={`p-3.5 rounded-2xl border text-left transition cursor-pointer ${
+                storeMode === "raffle_only"
+                  ? "border-purple-500 bg-purple-50 ring-2 ring-purple-200"
+                  : "border-gray-200 hover:border-purple-300 bg-white"
+              }`}
+            >
+              <div className="font-bold text-sm text-gray-800">
+                🎟️ จับฉลากอย่างเดียว
+              </div>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                ปิดรับแต้มชั่วคราว ให้กรอกยอดซื้อส่งรอยืนยัน
+              </p>
+            </button>
+            <button
+              type="button"
+              disabled={savingMode}
+              onClick={() => handleChangeStoreMode("both")}
+              className={`p-3.5 rounded-2xl border text-left transition cursor-pointer ${
+                storeMode === "both"
+                  ? "border-green-500 bg-green-50 ring-2 ring-green-200"
+                  : "border-gray-200 hover:border-green-300 bg-white"
+              }`}
+            >
+              <div className="font-bold text-sm text-gray-800">
+                🎁 เปิดคู่กันทั้ง 2 ระบบ
+              </div>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                สแกนทีเดียวได้แต้ม + ส่งยอดซื้อรอยืนยันสิทธิ์
+              </p>
+            </button>
+          </div>
+        </div>
 
         {/* ส่วนจัดการรอบจับฉลาก (เฉพาะรอบที่กำลังเปิดอยู่) */}
         <div className="bg-white rounded-3xl shadow-sm border border-orange-100 p-5 sm:p-6 space-y-4">
@@ -910,7 +1058,7 @@ export default function AdminRafflePage() {
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="bg-gray-50 rounded-2xl p-3">
-                    <p className="text-[11px] text-gray-500">สิทธิ์รวมทั้งหมด</p>
+                    <p className="text-[11px] text-gray-500">อนุมัติแล้ว</p>
                     <p className="text-xl font-bold text-gray-800">
                       {poolStats.totalTickets}
                     </p>
@@ -928,6 +1076,13 @@ export default function AdminRafflePage() {
                     </p>
                   </div>
                 </div>
+
+                {poolStats.pendingEntries.length > 0 && (
+                  <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs px-3 py-2 rounded-xl font-medium">
+                    ⏳ มี {poolStats.pendingEntries.length} รายการรออนุมัติ (ยังไม่ถูกนับเข้ากล่องสุ่ม) กดปุ่ม{" "}
+                    <b>อนุมัติ</b> ด้านล่างได้เลยครับ
+                  </div>
+                )}
 
                 <div className="bg-gradient-to-br from-orange-500 to-amber-500 text-white rounded-2xl p-6 text-center min-h-[120px] flex flex-col items-center justify-center shadow-inner">
                   {rollingName ? (
@@ -966,10 +1121,17 @@ export default function AdminRafflePage() {
         {selectedCampaign && (
           <div className="bg-white rounded-3xl shadow-sm border border-orange-100 p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-bold text-gray-800">
-                รายชื่อผู้เข้าร่วมรอบ &quot;{selectedCampaign.title}&quot; (
-                {entries.length} รายการ)
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold text-gray-800">
+                  รายชื่อผู้เข้าร่วมรอบ &quot;{selectedCampaign.title}&quot; (
+                  {entries.length} รายการ)
+                </h2>
+                {poolStats.pendingEntries.length > 0 && (
+                  <span className="bg-amber-100 text-amber-800 text-xs font-bold px-2.5 py-0.5 rounded-full">
+                    รออนุมัติ {poolStats.pendingEntries.length}
+                  </span>
+                )}
+              </div>
               {entries.length > 0 && (
                 <button
                   onClick={handleClearAllEntries}
@@ -998,57 +1160,78 @@ export default function AdminRafflePage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {entries.map((entry) => (
-                      <tr
-                        key={entry.id}
-                        className={entry.is_winner ? "bg-purple-50/70" : ""}
-                      >
-                        <td className="py-3 pr-3 font-semibold text-gray-800">
-                          {getEntryName(entry)}
-                          {!entry.member_id && (
-                            <span className="ml-1.5 inline-block text-[10px] font-medium bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">
-                              ไม่มีมือถือ
+                    {entries.map((entry) => {
+                      const isPending = entry.approval_status === "pending";
+                      return (
+                        <tr
+                          key={entry.id}
+                          className={
+                            entry.is_winner
+                              ? "bg-purple-50/70"
+                              : isPending
+                              ? "bg-amber-50/70"
+                              : ""
+                          }
+                        >
+                          <td className="py-3 pr-3 font-semibold text-gray-800">
+                            {getEntryName(entry)}
+                            {!entry.member_id && (
+                              <span className="ml-1.5 inline-block text-[10px] font-medium bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">
+                                ไม่มีมือถือ
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-gray-600">
+                            {getEntryContact(entry)}
+                          </td>
+                          <td className="py-3 px-3 text-right text-gray-700">
+                            {entry.purchase_amount.toLocaleString()} บ.
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span className="inline-block bg-orange-100 text-orange-700 font-bold text-xs px-2.5 py-0.5 rounded-full">
+                              {entry.ticket_count} สิทธิ์
                             </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-gray-600">
-                          {getEntryContact(entry)}
-                        </td>
-                        <td className="py-3 px-3 text-right text-gray-700">
-                          {entry.purchase_amount.toLocaleString()} บ.
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <span className="inline-block bg-orange-100 text-orange-700 font-bold text-xs px-2.5 py-0.5 rounded-full">
-                            {entry.ticket_count} สิทธิ์
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-xs text-gray-500">
-                          {entry.receipt_note || "-"}
-                          <div className="text-[10px] text-gray-400">
-                            {formatThaiDateTime(entry.created_at)}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          {entry.is_winner ? (
-                            <span className="inline-block bg-purple-600 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
-                              🏆 ผู้โชคดี
-                            </span>
-                          ) : (
-                            <span className="text-xs text-gray-400">
-                              รอสุ่ม
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 pl-3 text-right">
-                          <button
-                            onClick={() => handleDeleteEntry(entry.id)}
-                            className="text-xs text-red-500 hover:underline cursor-pointer"
-                          >
-                            ลบ
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="py-3 px-3 text-xs text-gray-500">
+                            {entry.receipt_note || "-"}
+                            <div className="text-[10px] text-gray-400">
+                              {formatThaiDateTime(entry.created_at)}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            {entry.is_winner ? (
+                              <span className="inline-block bg-purple-600 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+                                🏆 ผู้โชคดี
+                              </span>
+                            ) : isPending ? (
+                              <span className="inline-block bg-amber-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+                                ⏳ รออนุมัติ
+                              </span>
+                            ) : (
+                              <span className="text-xs text-green-600 font-medium">
+                                พร้อมสุ่ม
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 pl-3 text-right whitespace-nowrap space-x-2">
+                            {isPending && (
+                              <button
+                                onClick={() => handleApproveEntry(entry.id)}
+                                className="text-xs font-bold bg-green-600 hover:bg-green-700 text-white px-2.5 py-1 rounded-lg cursor-pointer transition"
+                              >
+                                ✅ อนุมัติ
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleDeleteEntry(entry.id)}
+                              className="text-xs text-red-500 hover:underline cursor-pointer"
+                            >
+                              ลบ
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
