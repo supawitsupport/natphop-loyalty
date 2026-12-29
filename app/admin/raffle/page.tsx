@@ -118,6 +118,14 @@ export default function AdminRafflePage() {
   const [receiptNote, setReceiptNote] = useState("");
   const [savingEntry, setSavingEntry] = useState(false);
 
+  // สถานะสำหรับแก้ไขรายการในตาราง
+  const [editingEntry, setEditingEntry] = useState<RaffleEntry | null>(null);
+  const [editGuestName, setEditGuestName] = useState("");
+  const [editGuestContact, setEditGuestContact] = useState("");
+  const [editAmount, setEditAmount] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
   // ระบบสุ่มผู้โชคดี
   const [isDrawing, setIsDrawing] = useState(false);
   const [rollingName, setRollingName] = useState<string>("");
@@ -389,6 +397,13 @@ export default function AdminRafflePage() {
     return Math.floor(amt / selectedCampaign.min_amount);
   }, [purchaseAmount, selectedCampaign]);
 
+  const editCalculatedTickets = useMemo(() => {
+    if (!selectedCampaign) return 0;
+    const amt = parseInt(editAmount, 10) || 0;
+    if (amt < selectedCampaign.min_amount) return 0;
+    return Math.floor(amt / selectedCampaign.min_amount);
+  }, [editAmount, selectedCampaign]);
+
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
     if (!q) return members.slice(0, 30);
@@ -471,6 +486,65 @@ export default function AdminRafflePage() {
     } finally {
       setSavingEntry(false);
     }
+  };
+
+  const openEditEntry = (entry: RaffleEntry) => {
+    setEditingEntry(entry);
+    setEditGuestName(entry.guest_name || "");
+    setEditGuestContact(entry.guest_contact || "");
+    setEditAmount(String(entry.purchase_amount));
+    setEditNote(entry.receipt_note || "");
+  };
+
+  const handleSaveEditEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEntry || !selectedCampaign) return;
+
+    const amt = Math.max(0, parseInt(editAmount, 10) || 0);
+    const tickets =
+      amt >= selectedCampaign.min_amount
+        ? Math.floor(amt / selectedCampaign.min_amount)
+        : 0;
+
+    if (tickets <= 0) {
+      setError(
+        `ยอดซื้อต้องอย่างน้อย ${selectedCampaign.min_amount} บาท เพื่อรับ 1 สิทธิ์`
+      );
+      return;
+    }
+
+    if (!editingEntry.member_id && !editGuestName.trim()) {
+      setError("กรุณากรอกชื่อลูกค้าด้วยครับ");
+      return;
+    }
+
+    setSavingEdit(true);
+    setError("");
+
+    const payload: Record<string, unknown> = {
+      purchase_amount: amt,
+      ticket_count: tickets,
+      receipt_note: editNote.trim() || null,
+    };
+
+    if (!editingEntry.member_id) {
+      payload.guest_name = editGuestName.trim();
+      payload.guest_contact = editGuestContact.trim() || null;
+    }
+
+    const { error: err } = await supabase
+      .from("raffle_entries")
+      .update(payload)
+      .eq("id", editingEntry.id);
+
+    if (err) {
+      setError(`แก้ไขรายการไม่สำเร็จ: ${err.message}`);
+    } else {
+      setEditingEntry(null);
+      await fetchEntries(selectedCampaign.id);
+      showSuccess("แก้ไขข้อมูลรายการเรียบร้อยแล้ว");
+    }
+    setSavingEdit(false);
   };
 
   const handleDeleteEntry = async (entryId: string) => {
@@ -979,13 +1053,13 @@ export default function AdminRafflePage() {
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-gray-700 mb-1">
-                        เบอร์โทร / ช่องทางติดต่อ (เว้นว่างได้)
+                        เบอร์โทร / หมู่บ้าน / จุดสังเกต (เว้นว่างได้)
                       </label>
                       <input
                         type="text"
                         value={guestContact}
                         onChange={(e) => setGuestContact(e.target.value)}
-                        placeholder="เช่น 081-xxx-xxxx หรือเว้นว่างไว้"
+                        placeholder="เช่น ลำไพล, บ้านโคก, 081-xxx-xxxx"
                         className="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white text-sm"
                       />
                     </div>
@@ -1079,8 +1153,8 @@ export default function AdminRafflePage() {
 
                 {poolStats.pendingEntries.length > 0 && (
                   <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs px-3 py-2 rounded-xl font-medium">
-                    ⏳ มี {poolStats.pendingEntries.length} รายการรออนุมัติ (ยังไม่ถูกนับเข้ากล่องสุ่ม) กดปุ่ม{" "}
-                    <b>อนุมัติ</b> ด้านล่างได้เลยครับ
+                    ⏳ มี {poolStats.pendingEntries.length} รายการรออนุมัติ
+                    (ยังไม่ถูกนับเข้ากล่องสุ่ม) กดปุ่ม <b>อนุมัติ</b> ด้านล่างได้เลยครับ
                   </div>
                 )}
 
@@ -1223,6 +1297,12 @@ export default function AdminRafflePage() {
                               </button>
                             )}
                             <button
+                              onClick={() => openEditEntry(entry)}
+                              className="text-xs text-blue-600 hover:underline cursor-pointer"
+                            >
+                              แก้ไข
+                            </button>
+                            <button
                               onClick={() => handleDeleteEntry(entry.id)}
                               className="text-xs text-red-500 hover:underline cursor-pointer"
                             >
@@ -1318,6 +1398,114 @@ export default function AdminRafflePage() {
             </div>
           )}
         </div>
+
+        {/* Popup แก้ไขรายการผู้เข้าร่วม */}
+        {editingEntry && selectedCampaign && (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+            <form
+              onSubmit={handleSaveEditEntry}
+              className="bg-white w-full max-w-md rounded-3xl shadow-xl p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-gray-800">
+                  ✏️ แก้ไขรายการสิทธิ์
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditingEntry(null)}
+                  className="text-gray-400 hover:text-gray-600 text-sm cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {!editingEntry.member_id ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      ชื่อลูกค้า / ชื่อเล่น *
+                    </label>
+                    <input
+                      type="text"
+                      value={editGuestName}
+                      onChange={(e) => setEditGuestName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      เบอร์โทร / หมู่บ้าน / จุดสังเกต
+                    </label>
+                    <input
+                      type="text"
+                      value={editGuestContact}
+                      onChange={(e) => setEditGuestContact(e.target.value)}
+                      placeholder="เช่น ลำไพล, บ้านโคก, 081-xxx-xxxx"
+                      className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="bg-gray-50 rounded-xl p-3 text-sm text-gray-700">
+                  สมาชิก: <b>{getEntryName(editingEntry)}</b> (
+                  {getEntryContact(editingEntry)})
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">
+                    ยอดซื้อ (บาท)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm"
+                  />
+                </div>
+                <div className="bg-orange-50 border border-orange-200 rounded-xl px-3 py-2 flex flex-col justify-center">
+                  <span className="text-[11px] text-gray-500">
+                    สิทธิ์ใหม่ ({selectedCampaign.min_amount} บ./สิทธิ์)
+                  </span>
+                  <span className="text-lg font-bold text-orange-600">
+                    {editCalculatedTickets} สิทธิ์
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">
+                  หมายเหตุ
+                </label>
+                <input
+                  type="text"
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingEntry(null)}
+                  className="px-4 py-2 text-xs font-semibold text-gray-600 bg-gray-100 rounded-xl cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit || editCalculatedTickets <= 0}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-orange-500 hover:bg-orange-600 rounded-xl cursor-pointer disabled:opacity-60"
+                >
+                  {savingEdit ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </div>
     </main>
   );
