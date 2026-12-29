@@ -32,6 +32,32 @@ type AdminUser = {
   created_at?: string;
 };
 
+const PRIMARY_ADMIN_EMAIL = "supawit.support@gmail.com";
+
+function getTeamRoleBadge(t: AdminUser) {
+  if (t.role === "admin") {
+    if (t.email.toLowerCase() === PRIMARY_ADMIN_EMAIL) {
+      return {
+        label: "👑 ผู้ดูแลระบบ",
+        className: "bg-purple-100 text-purple-700",
+      };
+    }
+    return {
+      label: "🏠 เจ้าของร้าน/หุ้นส่วน",
+      className: "bg-orange-100 text-orange-700",
+    };
+  }
+  if (t.role === "staff") {
+    return {
+      label: "🧑‍🍳 พนักงาน",
+      className: "bg-blue-100 text-blue-700",
+    };
+  }
+  return {
+    label: "⏳ รออนุมัติ",
+    className: "bg-amber-100 text-amber-800",
+  };
+}
 // จัดรูปแบบเบอร์โทรเป็น 081-234-5678 (ถ้าเป็นอีเมลจะแสดงตามเดิม)
 function formatContact(contact: string) {
   const digits = contact.replace(/\D/g, "");
@@ -1499,7 +1525,7 @@ export default function AdminPage() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-base sm:text-lg font-bold text-gray-800">
-                    👥 จัดการทีมงานและสิทธิ์
+                    👥 จัดการสิทธิ์และพนักงาน
                   </h2>
                   {pendingCount > 0 && (
                     <span className="bg-red-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
@@ -1549,21 +1575,16 @@ export default function AdminPage() {
                             {t.email}
                           </p>
                         </div>
-                        <span
-                          className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ${
-                            t.role === "admin"
-                              ? "bg-orange-100 text-orange-700"
-                              : t.role === "staff"
-                              ? "bg-blue-100 text-blue-700"
-                              : "bg-amber-100 text-amber-800"
-                          }`}
-                        >
-                          {t.role === "admin"
-                            ? "👑 แอดมิน"
-                            : t.role === "staff"
-                            ? "🧑‍🍳 พนักงาน"
-                            : "⏳ รออนุมัติ"}
-                        </span>
+                       {(() => {
+  const badge = getTeamRoleBadge(t);
+  return (
+    <span
+      className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ${badge.className}`}
+    >
+      {badge.label}
+    </span>
+  );
+})()}
                       </div>
                       <div className="flex flex-wrap gap-1.5 pt-1 border-t border-gray-200">
                         {t.role !== "staff" && (
@@ -1618,21 +1639,16 @@ export default function AdminPage() {
                             {t.email}
                           </td>
                           <td className="py-3 px-2 text-center">
-                            <span
-                              className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                                t.role === "admin"
-                                  ? "bg-orange-100 text-orange-700"
-                                  : t.role === "staff"
-                                  ? "bg-blue-100 text-blue-700"
-                                  : "bg-amber-100 text-amber-800"
-                              }`}
-                            >
-                              {t.role === "admin"
-                                ? "👑 แอดมิน"
-                                : t.role === "staff"
-                                ? "🧑‍🍳 พนักงาน"
-                                : "⏳ รออนุมัติ"}
-                            </span>
+                            {(() => {
+  const badge = getTeamRoleBadge(t);
+  return (
+    <span
+      className={`text-xs font-bold px-2.5 py-1 rounded-full ${badge.className}`}
+    >
+      {badge.label}
+    </span>
+  );
+})()}
                           </td>
                           <td className="py-3 px-2 text-right">
                             <div className="flex items-center justify-end gap-1.5 flex-wrap">
