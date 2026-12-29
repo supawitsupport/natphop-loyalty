@@ -1657,40 +1657,37 @@ export default function AdminPage() {
                           </td>
                           <td className="py-3 px-2 text-right">
                             <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              {t.role !== "staff" && (
-                                <button
-                                  onClick={() =>
-                                    handleChangeTeamRole(t.email, "staff")
-                                  }
-                                  className="bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                                >
-                                  ให้เป็นพนักงาน
-                                </button>
-                              )}
-                              {t.role !== "staff" && t.email.toLowerCase() !== PRIMARY_ADMIN_EMAIL && (
-                                <button
-                                  onClick={() =>
-                                    handleChangeTeamRole(t.email, "admin")
-                                  }
-                                  className="bg-orange-100 hover:bg-orange-200 text-orange-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
-                                >
-                                  ให้เป็นแอดมิน
-                                </button>
-                              )}
-                              {t.role !== "admin" && (
-                                <button
-                                  onClick={() => handleDeleteTeamMember(t.email)}
-                                  className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
-                                >
-                                  ลบออก
-                                </button>
-                              )}
-                              {t.email.toLowerCase() === PRIMARY_ADMIN_EMAIL && (
-  <span className="text-xs text-gray-400 font-medium px-2 py-1">
-    🔒 บัญชีหลัก
-  </span>
-)}
-                            </div>
+  {t.role !== "staff" && t.email.toLowerCase() !== PRIMARY_ADMIN_EMAIL && (
+    <button
+      onClick={() => handleChangeTeamRole(t.email, "staff")}
+      className="bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+    >
+      ให้เป็นพนักงาน
+    </button>
+  )}
+  {t.role !== "admin" && (
+    <button
+      onClick={() => handleChangeTeamRole(t.email, "admin")}
+      className="bg-orange-100 hover:bg-orange-200 text-orange-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+    >
+      ให้เป็นแอดมิน
+    </button>
+  )}
+  {t.email.toLowerCase() !== PRIMARY_ADMIN_EMAIL &&
+    t.email !== user.email?.toLowerCase() && (
+      <button
+        onClick={() => handleDeleteTeamMember(t.email)}
+        className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+      >
+        ลบออก
+      </button>
+    )}
+  {t.email.toLowerCase() === PRIMARY_ADMIN_EMAIL && (
+    <span className="text-xs text-gray-400 font-medium px-2 py-1">
+      🔒 บัญชีหลัก
+    </span>
+  )}
+</div>
                           </td>
                         </tr>
                       ))}
