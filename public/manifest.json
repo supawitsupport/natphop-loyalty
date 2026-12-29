@@ -1,0 +1,24 @@
+{
+  "name": "นัดพบชาบูเสียบไม้ By ครูเต๊าะ",
+  "short_name": "นัดพบชาบู",
+  "description": "สะสมแต้มและจับฉลากชิงโชค นัดพบชาบูเสียบไม้ By ครูเต๊าะ",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFF7ED",
+  "theme_color": "#F97316",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

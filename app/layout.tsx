@@ -20,6 +20,7 @@ export const metadata: Metadata = {
     shortcut: "/icon.png?v=4",
     apple: "/icon.png?v=4",
   },
+  manifest: "/manifest.json",
   
 };
 
