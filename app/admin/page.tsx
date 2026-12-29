@@ -1586,37 +1586,38 @@ export default function AdminPage() {
   );
 })()}
                       </div>
-                      <div className="flex flex-wrap gap-1.5 pt-1 border-t border-gray-200">
-                        {t.role !== "staff" && (
-                          <button
-                            onClick={() => handleChangeTeamRole(t.email, "staff")}
-                            className="flex-1 bg-blue-100 active:bg-blue-200 text-blue-800 text-xs py-2 rounded-lg cursor-pointer"
-                          >
-                            ให้เป็นพนักงาน
-                          </button>
-                        )}
-                        {t.role !== "staff" && t.email.toLowerCase() !== PRIMARY_ADMIN_EMAIL && (
-                          <button
-                            onClick={() => handleChangeTeamRole(t.email, "admin")}
-                            className="flex-1 bg-orange-100 active:bg-orange-200 text-orange-800 text-xs py-2 rounded-lg cursor-pointer"
-                          >
-                            ให้เป็นแอดมิน
-                          </button>
-                        )}
-                       {t.role !== "admin" && (
-                          <button
-                            onClick={() => handleDeleteTeamMember(t.email)}
-                            className="bg-gray-200 active:bg-red-600 active:text-white text-gray-600 text-xs py-2 px-3 rounded-lg cursor-pointer"
-                          >
-                            ลบออก
-                          </button>
-                        )}
-                        {t.email.toLowerCase() === PRIMARY_ADMIN_EMAIL && (
-  <span className="text-xs text-gray-400 font-medium px-2 py-1">
-    🔒 บัญชีหลัก
-  </span>
-)}
-                      </div>
+                     <div className="flex flex-wrap gap-1.5 pt-1 border-t border-gray-200">
+  {t.role !== "staff" && t.email.toLowerCase() !== PRIMARY_ADMIN_EMAIL && (
+    <button
+      onClick={() => handleChangeTeamRole(t.email, "staff")}
+      className="flex-1 bg-blue-100 active:bg-blue-200 text-blue-800 text-xs py-2 rounded-lg cursor-pointer"
+    >
+      ให้เป็นพนักงาน
+    </button>
+  )}
+  {t.role !== "admin" && (
+    <button
+      onClick={() => handleChangeTeamRole(t.email, "admin")}
+      className="flex-1 bg-orange-100 active:bg-orange-200 text-orange-800 text-xs py-2 rounded-lg cursor-pointer"
+    >
+      ให้เป็นแอดมิน
+    </button>
+  )}
+  {t.email.toLowerCase() !== PRIMARY_ADMIN_EMAIL &&
+    t.email !== user.email?.toLowerCase() && (
+      <button
+        onClick={() => handleDeleteTeamMember(t.email)}
+        className="bg-gray-200 active:bg-red-600 active:text-white text-gray-600 text-xs py-2 px-3 rounded-lg cursor-pointer"
+      >
+        ลบออก
+      </button>
+    )}
+  {t.email.toLowerCase() === PRIMARY_ADMIN_EMAIL && (
+    <span className="text-xs text-gray-400 font-medium px-2 py-1">
+      🔒 บัญชีหลัก
+    </span>
+  )}
+</div>
                     </div>
                   ))}
                 </div>
