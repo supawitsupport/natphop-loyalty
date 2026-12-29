@@ -1595,7 +1595,7 @@ export default function AdminPage() {
                             ให้เป็นพนักงาน
                           </button>
                         )}
-                        {t.role !== "admin" && (
+                        {t.role !== "staff" && t.email.toLowerCase() !== PRIMARY_ADMIN_EMAIL && (
                           <button
                             onClick={() => handleChangeTeamRole(t.email, "admin")}
                             className="flex-1 bg-orange-100 active:bg-orange-200 text-orange-800 text-xs py-2 rounded-lg cursor-pointer"
@@ -1611,6 +1611,11 @@ export default function AdminPage() {
                             ลบออก
                           </button>
                         )}
+                        {t.email.toLowerCase() === PRIMARY_ADMIN_EMAIL && (
+  <span className="text-xs text-gray-400 font-medium px-2 py-1">
+    🔒 บัญชีหลัก
+  </span>
+)}
                       </div>
                     </div>
                   ))}
@@ -1662,7 +1667,7 @@ export default function AdminPage() {
                                   ให้เป็นพนักงาน
                                 </button>
                               )}
-                              {t.role !== "admin" && (
+                              {t.role !== "staff" && t.email.toLowerCase() !== PRIMARY_ADMIN_EMAIL && (
                                 <button
                                   onClick={() =>
                                     handleChangeTeamRole(t.email, "admin")
@@ -1680,6 +1685,11 @@ export default function AdminPage() {
                                   ลบออก
                                 </button>
                               )}
+                              {t.email.toLowerCase() === PRIMARY_ADMIN_EMAIL && (
+  <span className="text-xs text-gray-400 font-medium px-2 py-1">
+    🔒 บัญชีหลัก
+  </span>
+)}
                             </div>
                           </td>
                         </tr>
