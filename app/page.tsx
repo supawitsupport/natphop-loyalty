@@ -41,6 +41,7 @@ interface RaffleSummary {
 
 interface GuestResultItem {
   guestName: string;
+  guestContact: string;
   campaignTitle: string;
   prizeDescription: string;
   totalTickets: number;
@@ -322,7 +323,7 @@ export default function HomePage() {
         const { data: entries, error: entErr } = await supabase
           .from("raffle_entries")
           .select(
-            "campaign_id, guest_name, ticket_count, is_winner, approval_status"
+            "campaign_id, guest_name, guest_contact, ticket_count, is_winner, approval_status"
           )
           .is("member_id", null)
           .ilike("guest_name", `%${rawQuery}%`)
@@ -338,15 +339,18 @@ export default function HomePage() {
             `ไม่พบรายชื่อ "${rawQuery}" ในรอบจับฉลากที่เปิดอยู่ครับ (หากเป็นสมาชิกกรุณากรอกเบอร์โทร 10 หลัก)`
           );
         } else {
-          // รวมยอดตามชื่อ + รอบ
+          // รวมยอดแยกตาม ชื่อ + ช่องทางติดต่อ + รอบ (ป้องกันคนชื่อซ้ำเหมารวมกัน)
           const grouped = new Map<string, GuestResultItem>();
           entries.forEach((e) => {
             const camp = campMap.get(e.campaign_id);
             if (!camp) return;
-            const gName = e.guest_name || rawQuery;
-            const key = `${gName}__${e.campaign_id}`;
+            const gName = (e.guest_name || rawQuery).trim();
+            const gContact =
+              (e.guest_contact || "").trim() || "ไม่ระบุที่อยู่/เบอร์";
+            const key = `${gName.toLowerCase()}__${gContact.toLowerCase()}__${e.campaign_id}`;
             const prev = grouped.get(key) || {
               guestName: gName,
+              guestContact: gContact,
               campaignTitle: camp.title,
               prizeDescription: camp.prize_description,
               totalTickets: 0,
@@ -696,7 +700,10 @@ export default function HomePage() {
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-bold text-gray-800 truncate">
-                          {item.guestName}
+                          {item.guestName}{" "}
+                          <span className="text-xs font-normal text-gray-500">
+                            ({item.guestContact})
+                          </span>
                         </p>
                         <p className="text-xs text-gray-600 truncate">
                           {item.campaignTitle}
