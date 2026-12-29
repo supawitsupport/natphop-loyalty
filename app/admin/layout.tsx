@@ -5,8 +5,9 @@ export const metadata: Metadata = {
   description: "ระบบหลังร้านสำหรับเจ้าของร้านและพนักงาน",
   manifest: "/admin-manifest.json",
   icons: {
-    icon: "/icon.png",
-    apple: "/icon.png",
+    icon: "/icon.png?v=4",
+    shortcut: "/icon.png?v=4",
+    apple: "/icon.png?v=4",
   },
   appleWebApp: {
     capable: true,
