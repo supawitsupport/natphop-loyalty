@@ -1220,74 +1220,72 @@ export default function AdminRafflePage() {
                 ยังไม่มีรายชื่อในรอบนี้
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead>
-                    <tr className="border-b border-gray-200 text-gray-500 text-xs">
-                      <th className="py-2.5 pr-3">ลูกค้า</th>
-                      <th className="py-2.5 px-3">เบอร์ / ช่องทางติดต่อ</th>
-                      <th className="py-2.5 px-3 text-right">ยอดซื้อ</th>
-                      <th className="py-2.5 px-3 text-center">สิทธิ์ที่ได้</th>
-                      <th className="py-2.5 px-3">หมายเหตุ</th>
-                      <th className="py-2.5 px-3">สถานะ</th>
-                      <th className="py-2.5 pl-3 text-right">จัดการ</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {entries.map((entry) => {
-                      const isPending = entry.approval_status === "pending";
-                      return (
-                        <tr
-                          key={entry.id}
-                          className={
-                            entry.is_winner
-                              ? "bg-purple-50/70"
-                              : isPending
-                              ? "bg-amber-50/70"
-                              : ""
-                          }
-                        >
-                          <td className="py-3 pr-3 font-semibold text-gray-800">
-                            {getEntryName(entry)}
-                            {!entry.member_id && (
-                              <span className="ml-1.5 inline-block text-[10px] font-medium bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">
-                                ไม่มีมือถือ
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3 px-3 text-gray-600">
-                            {getEntryContact(entry)}
-                          </td>
-                          <td className="py-3 px-3 text-right text-gray-700">
-                            {entry.purchase_amount.toLocaleString()} บ.
-                          </td>
-                          <td className="py-3 px-3 text-center">
-                            <span className="inline-block bg-orange-100 text-orange-700 font-bold text-xs px-2.5 py-0.5 rounded-full">
+              <>
+                {/* แสดงเฉพาะบนมือถือ: แบบการ์ด อ่านง่าย ไม่ซ้อนกัน */}
+                <div className="space-y-3 sm:hidden">
+                  {entries.map((entry) => {
+                    const isPending = entry.approval_status === "pending";
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`p-3.5 rounded-2xl border space-y-2 ${
+                          entry.is_winner
+                            ? "bg-purple-50/70 border-purple-200"
+                            : isPending
+                            ? "bg-amber-50/70 border-amber-200"
+                            : "bg-orange-50/30 border-orange-100"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-gray-800 text-sm flex flex-wrap items-center gap-1.5">
+                              <span>{getEntryName(entry)}</span>
+                              {!entry.member_id && (
+                                <span className="text-[10px] font-medium bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">
+                                  ไม่มีมือถือ
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-gray-500 mt-0.5">
+                              {getEntryContact(entry)}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-bold text-gray-800 text-sm">
+                              {entry.purchase_amount.toLocaleString()} บ.
+                            </div>
+                            <span className="inline-block mt-0.5 bg-orange-100 text-orange-700 font-bold text-[11px] px-2.5 py-0.5 rounded-full">
                               {entry.ticket_count} สิทธิ์
                             </span>
-                          </td>
-                          <td className="py-3 px-3 text-xs text-gray-500">
-                            {entry.receipt_note || "-"}
-                            <div className="text-[10px] text-gray-400">
-                              {formatThaiDateTime(entry.created_at)}
-                            </div>
-                          </td>
-                          <td className="py-3 px-3">
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-gray-200/60 flex items-center justify-between gap-2 text-[11px] text-gray-500">
+                          <span className="truncate">
+                            📝 {entry.receipt_note || "-"}
+                          </span>
+                          <span className="text-gray-400 shrink-0">
+                            {formatThaiDateTime(entry.created_at)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <div>
                             {entry.is_winner ? (
-                              <span className="inline-block bg-purple-600 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+                              <span className="inline-block bg-purple-600 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full">
                                 🏆 ผู้โชคดี
                               </span>
                             ) : isPending ? (
-                              <span className="inline-block bg-amber-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+                              <span className="inline-block bg-amber-500 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full">
                                 ⏳ รออนุมัติ
                               </span>
                             ) : (
-                              <span className="text-xs text-green-600 font-medium">
+                              <span className="text-[11px] text-green-600 font-medium">
                                 พร้อมสุ่ม
                               </span>
                             )}
-                          </td>
-                          <td className="py-3 pl-3 text-right whitespace-nowrap space-x-2">
+                          </div>
+                          <div className="flex items-center gap-3">
                             {isPending && (
                               <button
                                 onClick={() => handleApproveEntry(entry.id)}
@@ -1308,13 +1306,120 @@ export default function AdminRafflePage() {
                             >
                               ลบ
                             </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* แสดงบนคอมพิวเตอร์/แท็บเล็ต: แบบตาราง */}
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full min-w-[680px] text-sm text-left">
+                    <thead>
+                      <tr className="border-b border-gray-200 text-gray-500 text-xs">
+                        <th className="py-2.5 pr-3 whitespace-nowrap">ลูกค้า</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">
+                          เบอร์ / ช่องทางติดต่อ
+                        </th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap">
+                          ยอดซื้อ
+                        </th>
+                        <th className="py-2.5 px-3 text-center whitespace-nowrap">
+                          สิทธิ์ที่ได้
+                        </th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">
+                          หมายเหตุ
+                        </th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">สถานะ</th>
+                        <th className="py-2.5 pl-3 text-right whitespace-nowrap">
+                          จัดการ
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {entries.map((entry) => {
+                        const isPending = entry.approval_status === "pending";
+                        return (
+                          <tr
+                            key={entry.id}
+                            className={
+                              entry.is_winner
+                                ? "bg-purple-50/70"
+                                : isPending
+                                ? "bg-amber-50/70"
+                                : ""
+                            }
+                          >
+                            <td className="py-3 pr-3 font-semibold text-gray-800 whitespace-nowrap">
+                              {getEntryName(entry)}
+                              {!entry.member_id && (
+                                <span className="ml-1.5 inline-block text-[10px] font-medium bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">
+                                  ไม่มีมือถือ
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 text-gray-600 whitespace-nowrap">
+                              {getEntryContact(entry)}
+                            </td>
+                            <td className="py-3 px-3 text-right text-gray-700 whitespace-nowrap">
+                              {entry.purchase_amount.toLocaleString()} บ.
+                            </td>
+                            <td className="py-3 px-3 text-center whitespace-nowrap">
+                              <span className="inline-block bg-orange-100 text-orange-700 font-bold text-xs px-2.5 py-0.5 rounded-full">
+                                {entry.ticket_count} สิทธิ์
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-xs text-gray-500 whitespace-nowrap">
+                              {entry.receipt_note || "-"}
+                              <div className="text-[10px] text-gray-400">
+                                {formatThaiDateTime(entry.created_at)}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              {entry.is_winner ? (
+                                <span className="inline-block bg-purple-600 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+                                  🏆 ผู้โชคดี
+                                </span>
+                              ) : isPending ? (
+                                <span className="inline-block bg-amber-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+                                  ⏳ รออนุมัติ
+                                </span>
+                              ) : (
+                                <span className="text-xs text-green-600 font-medium">
+                                  พร้อมสุ่ม
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 pl-3 text-right whitespace-nowrap space-x-2">
+                              {isPending && (
+                                <button
+                                  onClick={() => handleApproveEntry(entry.id)}
+                                  className="text-xs font-bold bg-green-600 hover:bg-green-700 text-white px-2.5 py-1 rounded-lg cursor-pointer transition"
+                                >
+                                  ✅ อนุมัติ
+                                </button>
+                              )}
+                              <button
+                                onClick={() => openEditEntry(entry)}
+                                className="text-xs text-blue-600 hover:underline cursor-pointer"
+                              >
+                                แก้ไข
+                              </button>
+                              <button
+                                onClick={() => handleDeleteEntry(entry.id)}
+                                className="text-xs text-red-500 hover:underline cursor-pointer"
+                              >
+                                ลบ
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         )}
