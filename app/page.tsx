@@ -335,73 +335,100 @@ export default function HomePage() {
           });
         }
       } else {
-        // กรณีกรอกชื่อ -> ค้นหาสิทธิ์จับฉลากของลูกค้าทั่วไป (ไม่มีมือถือ)
-        const { data: campaigns } = await supabase
-          .from("raffle_campaigns")
-          .select("id, title, prize_description")
-          .eq("status", "open");
+        // 1. ค้นหาจากสมาชิกที่ลงทะเบียนไว้ (กรณีไม่มีมือถือ ร้านสมัครให้ด้วยชื่อเล่น)
+        const { data: matchedMember, error: memberErr } = await supabase
+          .from("members")
+          .select("id, nickname, contact, points")
+          .ilike("nickname", `%${rawQuery}%`)
+          .limit(1)
+          .maybeSingle();
 
-        if (!campaigns || campaigns.length === 0) {
-          setError("ยังไม่มีรอบจับฉลากที่เปิดอยู่ครับ");
-          setLoading(false);
-          return;
-        }
+        if (memberErr) throw memberErr;
 
-        const campMap = new Map(campaigns.map((c) => [c.id, c]));
-        const { data: entries, error: entErr } = await supabase
-          .from("raffle_entries")
-          .select(
-            "campaign_id, guest_name, guest_contact, ticket_count, is_winner, approval_status"
-          )
-          .is("member_id", null)
-          .ilike("guest_name", `%${rawQuery}%`)
-          .in(
-            "campaign_id",
-            campaigns.map((c) => c.id)
-          );
-
-        if (entErr) throw entErr;
-
-        if (!entries || entries.length === 0) {
-          setError(
-            `ไม่พบรายชื่อ "${rawQuery}" ในรอบจับฉลากที่เปิดอยู่ครับ (หากเป็นสมาชิกกรุณากรอกเบอร์โทร 10 หลัก)`
-          );
-        } else {
-          // รวมยอดแยกตาม ชื่อ + ช่องทางติดต่อ + รอบ (ป้องกันคนชื่อซ้ำเหมารวมกัน)
-          const grouped = new Map<string, GuestResultItem>();
-          entries.forEach((e) => {
-            const camp = campMap.get(e.campaign_id);
-            if (!camp) return;
-            const gName = (e.guest_name || rawQuery).trim();
-            const gContact =
-              (e.guest_contact || "").trim() || "ไม่ระบุที่อยู่/เบอร์";
-            const key = `${gName.toLowerCase()}__${gContact.toLowerCase()}__${e.campaign_id}`;
-            const prev = grouped.get(key) || {
-              guestName: gName,
-              guestContact: gContact,
-              campaignTitle: camp.title,
-              prizeDescription: camp.prize_description,
-              totalTickets: 0,
-              pendingTickets: 0,
-              isWinner: false,
-            };
-            if (e.approval_status === "pending") {
-              prev.pendingTickets += e.ticket_count || 0;
-            } else {
-              prev.totalTickets += e.ticket_count || 0;
-              if (e.is_winner) prev.isWinner = true;
-            }
-            grouped.set(key, prev);
-          });
-
-          setGuestResults(Array.from(grouped.values()));
+        if (matchedMember) {
+          const [, , pendingPts] = await Promise.all([
+            fetchRedemptionHistory(matchedMember.id),
+            fetchRaffleSummaries(matchedMember.id),
+            fetchPendingPoints(matchedMember.id),
+          ]);
           setResult({
-            nickname: rawQuery,
-            contact: "ลูกค้าทั่วไป",
-            points: 0,
+            nickname: matchedMember.nickname,
+            contact: matchedMember.contact,
+            points: matchedMember.points || 0,
+            pendingPoints: pendingPts,
             checkOnly: true,
-            guestOnly: true,
           });
+        } else {
+          // 2. ถ้าไม่พบในสมาชิก -> ค้นหาสิทธิ์จับฉลากของลูกค้าทั่วไป (ไม่มีมือถือ)
+          const { data: campaigns } = await supabase
+            .from("raffle_campaigns")
+            .select("id, title, prize_description")
+            .eq("status", "open");
+
+          if (!campaigns || campaigns.length === 0) {
+            setError(
+              `ไม่พบรายชื่อ "${rawQuery}" ในระบบสะสมแต้มครับ (และยังไม่มีรอบจับฉลากที่เปิดอยู่)`
+            );
+            setLoading(false);
+            return;
+          }
+
+          const campMap = new Map(campaigns.map((c) => [c.id, c]));
+          const { data: entries, error: entErr } = await supabase
+            .from("raffle_entries")
+            .select(
+              "campaign_id, guest_name, guest_contact, ticket_count, is_winner, approval_status"
+            )
+            .is("member_id", null)
+            .ilike("guest_name", `%${rawQuery}%`)
+            .in(
+              "campaign_id",
+              campaigns.map((c) => c.id)
+            );
+
+          if (entErr) throw entErr;
+
+          if (!entries || entries.length === 0) {
+            setError(
+              `ไม่พบรายชื่อ "${rawQuery}" ทั้งในระบบสะสมแต้มและรอบจับฉลากที่เปิดอยู่ครับ (หากเป็นสมาชิกกรุณากรอกเบอร์โทร 10 หลัก)`
+            );
+          } else {
+            // รวมยอดแยกตาม ชื่อ + ช่องทางติดต่อ + รอบ (ป้องกันคนชื่อซ้ำเหมารวมกัน)
+            const grouped = new Map<string, GuestResultItem>();
+            entries.forEach((e) => {
+              const camp = campMap.get(e.campaign_id);
+              if (!camp) return;
+              const gName = (e.guest_name || rawQuery).trim();
+              const gContact =
+                (e.guest_contact || "").trim() || "ไม่ระบุที่อยู่/เบอร์";
+              const key = `${gName.toLowerCase()}__${gContact.toLowerCase()}__${e.campaign_id}`;
+              const prev = grouped.get(key) || {
+                guestName: gName,
+                guestContact: gContact,
+                campaignTitle: camp.title,
+                prizeDescription: camp.prize_description,
+                totalTickets: 0,
+                pendingTickets: 0,
+                isWinner: false,
+              };
+              if (e.approval_status === "pending") {
+                prev.pendingTickets += e.ticket_count || 0;
+              } else {
+                prev.totalTickets += e.ticket_count || 0;
+                if (e.is_winner) prev.isWinner = true;
+              }
+              grouped.set(key, prev);
+            });
+
+            setGuestResults(Array.from(grouped.values()));
+            setResult({
+              nickname: rawQuery,
+              contact: "ลูกค้าทั่วไป",
+              points: 0,
+              checkOnly: true,
+              guestOnly: true,
+            });
+          }
         }
       }
     } catch (err: unknown) {
