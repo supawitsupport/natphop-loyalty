@@ -1189,7 +1189,10 @@ export default function AdminPage() {
 </button>
 <button
   type="button"
-  onClick={() => setShowCustomerQR(true)}
+  onClick={() => {
+    setShowStaffQR(false);
+    setShowCustomerQR(true);
+  }}
   className="text-xs sm:text-sm font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer"
 >
   📱 QR ลูกค้า
@@ -1606,7 +1609,10 @@ export default function AdminPage() {
     </button>
     <button
       type="button"
-      onClick={() => setShowStaffQR(true)}
+      onClick={() => {
+    setShowCustomerQR(false);
+    setShowStaffQR(true);
+  }}
       className="flex-1 sm:flex-none text-xs font-semibold px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 transition cursor-pointer whitespace-nowrap"
     >
       📱QR Code
