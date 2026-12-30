@@ -570,6 +570,23 @@ export default function HomePage() {
         submittedTickets = calculatedTickets;
       }
 
+      // ยิงแจ้งเตือน Web Push ไปยังเครื่องแอดมิน/พนักงานทุกคน (ทำงานแม้ปิดหน้าจอหรือปิดแอป)
+      if (submittedPoints > 0 || submittedTickets > 0) {
+        const parts: string[] = [];
+        if (submittedPoints > 0) parts.push(`+${submittedPoints} แต้ม`);
+        if (submittedTickets > 0) parts.push(`+${submittedTickets} สิทธิ์จับฉลาก`);
+
+        fetch("/api/push/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: "⏳ มีรายการรออนุมัติใหม่!",
+            body: `คุณ${memberRecord.nickname} ยอดซื้อ ${parsedAmt.toLocaleString()} บาท (${parts.join(" และ ")})`,
+            url: "/admin",
+          }),
+        }).catch(() => {});
+      }
+
       saveMemberToDevice(memberRecord.nickname, memberRecord.contact);
       setPurchaseAmount("");
       const [, , pendingPts] = await Promise.all([

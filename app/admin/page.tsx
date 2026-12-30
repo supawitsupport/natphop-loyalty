@@ -1031,16 +1031,7 @@ const [savingEdit, setSavingEdit] = useState(false);
             >
               🎉 ระบบจับฉลาก
             </Link>
-            <button
-              onClick={handleToggleSound}
-              className={`flex-1 sm:flex-none px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm text-white transition cursor-pointer whitespace-nowrap ${
-                soundEnabled
-                  ? "bg-green-600 hover:bg-green-700"
-                  : "bg-gray-500 hover:bg-gray-600"
-              }`}
-            >
-              {soundEnabled ? "🔔 เปิดเสียงแจ้งเตือน" : "🔕 ปิดเสียงอยู่"}
-            </button>
+            
             <PushNotificationButton userEmail={user.email} />
             <button
               onClick={handleLogout}
