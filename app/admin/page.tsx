@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import type { User } from "@supabase/supabase-js";
 import RedeemRewardDialog from "@/app/components/RedeemRewardDialog";
 import AdminInstallPrompt from "@/app/components/AdminInstallPrompt";
+import AddPointsDialog from "@/app/components/AddPointsDialog";
 
 type Member = {
   id: string;
@@ -116,6 +117,7 @@ export default function AdminPage() {
   const [savingRate, setSavingRate] = useState(false);
 
   const [showLogs, setShowLogs] = useState(false);
+  const [showAddPointsDialog, setShowAddPointsDialog] = useState(false);
 
   const [selectedMemberForRedeem, setSelectedMemberForRedeem] =
     useState<Member | null>(null);
@@ -1146,7 +1148,12 @@ export default function AdminPage() {
                 className="text-xs sm:text-sm font-medium text-orange-600 hover:text-orange-700 bg-orange-50 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer"
               >
                 รีเฟรช
-              </button>
+              </button><button
+  onClick={() => setShowAddPointsDialog(true)}
+  className="text-xs sm:text-sm font-bold text-white bg-orange-500 hover:bg-orange-600 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer shadow-sm"
+>
+  + เพิ่มแต้มหน้าร้าน
+</button>
             </div>
           </div>
 
@@ -1741,7 +1748,18 @@ export default function AdminPage() {
           setTimeout(() => setLatestAlert(null), 5000);
           fetchMembersAndLogs();
         }}
-      /><AdminInstallPrompt />
+      /><AddPointsDialog
+  isOpen={showAddPointsDialog}
+  onClose={() => setShowAddPointsDialog(false)}
+  members={members}
+  pointsPerBaht={parseInt(pointsPerBaht, 10) || 50}
+  adminEmail={user.email || "admin"}
+  onSuccess={(msg) => {
+    setLatestAlert(msg);
+    setTimeout(() => setLatestAlert(null), 5000);
+    fetchMembersAndLogs();
+  }}
+/><AdminInstallPrompt />
     </main>
   );
 }
