@@ -122,6 +122,11 @@ export default function AdminPage() {
   const [showStaffQR, setShowStaffQR] = useState(false);
   const [showCustomerQR, setShowCustomerQR] = useState(false);
 
+  const [editingMember, setEditingMember] = useState<Member | null>(null);
+const [editNickname, setEditNickname] = useState("");
+const [editContact, setEditContact] = useState("");
+const [savingEdit, setSavingEdit] = useState(false);
+
   const [selectedMemberForRedeem, setSelectedMemberForRedeem] =
     useState<Member | null>(null);
   const [minPointsRequired, setMinPointsRequired] = useState<number | null>(
@@ -669,6 +674,74 @@ export default function AdminPage() {
       return;
     }
 
+    fetchMembersAndLogs();
+  };
+
+  const openEditMember = (member: Member) => {
+    setEditingMember(member);
+    setEditNickname(member.nickname);
+    setEditContact(member.contact);
+  };
+
+  const handleSaveEditMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMember || role !== "admin") return;
+
+    const cleanName = editNickname.trim();
+    const rawContact = editContact.trim();
+
+    if (!cleanName || !rawContact) {
+      alert("กรุณากรอกชื่อเล่นและเบอร์โทร/อีเมลให้ครบถ้วน");
+      return;
+    }
+
+    // จัดรูปแบบเบอร์โทร (ถ้าเป็นเลข 10 หลักขึ้นต้นด้วย 0 ให้ตัดขีดออกเก็บเป็นตัวเลขล้วน)
+    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawContact);
+    const digitsOnly = rawContact.replace(/\D/g, "");
+    const isPhone = digitsOnly.length === 10 && digitsOnly.startsWith("0");
+    const normalizedContact = isEmail
+      ? rawContact.toLowerCase()
+      : isPhone
+      ? digitsOnly
+      : rawContact;
+
+    setSavingEdit(true);
+
+    // เช็กว่าเบอร์หรืออีเมลใหม่นี้ซ้ำกับสมาชิกคนอื่นหรือไม่
+    if (normalizedContact !== editingMember.contact) {
+      const { data: dup } = await supabase
+        .from("members")
+        .select("id, nickname")
+        .eq("contact", normalizedContact)
+        .neq("id", editingMember.id)
+        .maybeSingle();
+
+      if (dup) {
+        alert(`เบอร์/อีเมลนี้ถูกใช้งานแล้วโดยคุณ "${dup.nickname}" ครับ`);
+        setSavingEdit(false);
+        return;
+      }
+    }
+
+    const { error } = await supabase
+      .from("members")
+      .update({
+        nickname: cleanName,
+        contact: normalizedContact,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", editingMember.id);
+
+    setSavingEdit(false);
+
+    if (error) {
+      alert(`แก้ไขข้อมูลไม่สำเร็จ: ${error.message}`);
+      return;
+    }
+
+    setLatestAlert(`✅ อัปเดตข้อมูลคุณ "${cleanName}" เรียบร้อยแล้ว!`);
+    setTimeout(() => setLatestAlert(null), 4000);
+    setEditingMember(null);
     fetchMembersAndLogs();
   };
 
@@ -1309,6 +1382,13 @@ export default function AdminPage() {
                               รีเซ็ต 0
                             </button>
                             <button
+  type="button"
+  onClick={() => openEditMember(member)}
+  className="bg-blue-100 hover:bg-blue-200 text-blue-700 text-xs py-2 px-2.5 rounded-lg cursor-pointer whitespace-nowrap"
+>
+  ✏️ แก้ไข
+</button>
+                            <button
                               onClick={() => handleDeleteMember(member)}
                               className="flex-1 bg-gray-200 active:bg-red-600 active:text-white text-gray-600 text-xs py-2 px-2 rounded-lg cursor-pointer"
                             >
@@ -1426,6 +1506,13 @@ export default function AdminPage() {
                                   >
                                     รีเซ็ต 0
                                   </button>
+                                  <button
+  type="button"
+  onClick={() => openEditMember(member)}
+  className="bg-blue-100 hover:bg-blue-200 text-blue-700 text-xs py-2 px-2.5 rounded-lg cursor-pointer whitespace-nowrap"
+>
+  ✏️ แก้ไข
+</button>
                                   <button
                                     onClick={() => handleDeleteMember(member)}
                                     className="bg-gray-200 hover:bg-red-600 hover:text-white text-gray-600 text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer"
@@ -1903,6 +1990,76 @@ export default function AdminPage() {
         ปิดหน้าต่าง
       </button>
     </div>
+  </div>
+)}
+{editingMember && (
+  <div
+    className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+    onClick={() => setEditingMember(null)}
+  >
+    <form
+      onSubmit={handleSaveEditMember}
+      onClick={(e) => e.stopPropagation()}
+      className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6 space-y-4"
+    >
+      <div>
+        <h3 className="text-lg font-bold text-gray-800">
+          ✏️ แก้ไขข้อมูลสมาชิก
+        </h3>
+        <p className="text-xs text-gray-500 mt-1">
+          เปลี่ยนชื่อเล่น หรืออัปเดตเบอร์มือถือจริง (แต้มและประวัติจะยังอยู่ครบ)
+        </p>
+      </div>
+
+      <div className="space-y-3">
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1">
+            ชื่อเล่น
+          </label>
+          <input
+            type="text"
+            value={editNickname}
+            onChange={(e) => setEditNickname(e.target.value)}
+            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800"
+            required
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1">
+            เบอร์มือถือ (10 หลัก) หรือ อีเมล
+          </label>
+          <input
+            type="text"
+            value={editContact}
+            onChange={(e) => setEditContact(e.target.value)}
+            placeholder="เช่น 081-234-5678"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800"
+            required
+          />
+          <p className="text-[11px] text-gray-400 mt-1">
+            กรอกมีขีดหรือไม่มีขีดก็ได้ ระบบจะจัดรูปแบบให้อัตโนมัติ
+          </p>
+        </div>
+      </div>
+
+      <div className="flex gap-2 pt-1">
+        <button
+          type="button"
+          onClick={() => setEditingMember(null)}
+          className="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-semibold py-2.5 rounded-xl cursor-pointer transition"
+        >
+          ยกเลิก
+        </button>
+        <button
+          type="submit"
+          disabled={savingEdit}
+          className="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-2.5 rounded-xl cursor-pointer transition disabled:opacity-60"
+        >
+          {savingEdit ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+        </button>
+      </div>
+    </form>
   </div>
 )}
 <AdminInstallPrompt />
