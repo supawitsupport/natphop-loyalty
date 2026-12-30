@@ -990,9 +990,9 @@ const [savingEdit, setSavingEdit] = useState(false);
   return (
     <main className="min-h-screen bg-gray-100 p-3 sm:p-5 md:p-8 overflow-x-hidden">
       <div className="w-full max-w-6xl mx-auto space-y-4 sm:space-y-5">
-        {/* แจ้งเตือนลอย */}
+        {/* แจ้งเตือนลอย (Toast ลอยติดขอบบนกลางจอ ไม่ว่าจะเลื่อนลงไปตรงไหนก็เห็น) */}
         {latestAlert && (
-          <div className="bg-green-600 text-white px-4 py-3 rounded-2xl shadow-lg flex items-center justify-between gap-2 text-sm">
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-lg bg-green-600 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center justify-between gap-2 text-sm">
             <span className="font-medium break-words">🔔 {latestAlert}</span>
             <button
               onClick={() => setLatestAlert(null)}
@@ -2089,7 +2089,7 @@ const [savingEdit, setSavingEdit] = useState(false);
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-          className="fixed bottom-5 right-5 z-40 flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded-full shadow-2xl transition cursor-pointer animate-bounce"
+          className="fixed bottom-4 right-4 z-40 flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded-full shadow-2xl transition cursor-pointer animate-bounce"
           title="มีรายการค้างดำเนินการ กดเพื่อเลื่อนขึ้นไปดู"
         >
           <span className="text-xl leading-none">🔔</span>
