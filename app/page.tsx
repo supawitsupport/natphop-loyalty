@@ -111,10 +111,15 @@ export default function HomePage() {
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [redemptionHistory, setRedemptionHistory] = useState<
     RedemptionRecord[]
-  >([]);
+    
+      >([]);
   const [raffleSummaries, setRaffleSummaries] = useState<RaffleSummary[]>([]);
   const [guestResults, setGuestResults] = useState<GuestResultItem[]>([]);
 
+  const [memberChoices, setMemberChoices] = useState<
+    { id: string; nickname: string; contact: string; points: number }[]
+  >([]);
+  
   const [result, setResult] = useState<{
     nickname: string;
     contact: string;
@@ -284,6 +289,37 @@ export default function HomePage() {
     setCheckQuery(normalizedContact);
   };
 
+  // ฟังก์ชันเปิดดูแต้มและสิทธิ์ของสมาชิก 1 คน
+  const openMemberResult = async (member: {
+    id: string;
+    nickname: string;
+    contact: string;
+    points: number;
+  }) => {
+    setMemberChoices([]);
+    setLoading(true);
+    try {
+      const [, , pendingPts] = await Promise.all([
+        fetchRedemptionHistory(member.id),
+        fetchRaffleSummaries(member.id),
+        fetchPendingPoints(member.id),
+      ]);
+      setResult({
+        nickname: member.nickname,
+        contact: member.contact,
+        points: member.points || 0,
+        pendingPoints: pendingPts,
+        checkOnly: true,
+      });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "ไม่สามารถดึงข้อมูลได้";
+      setError(`เกิดข้อผิดพลาด: ${message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // เช็คแต้มหรือสิทธิ์จับฉลาก (รองรับทั้งเบอร์โทร/อีเมล และชื่อลูกค้าไม่มีมือถือ)
   const handleCheckPoints = async (targetQuery?: string) => {
     setError("");
@@ -291,6 +327,7 @@ export default function HomePage() {
     setRedemptionHistory([]);
     setRaffleSummaries([]);
     setGuestResults([]);
+    setMemberChoices([]);
 
     const rawQuery = (targetQuery ?? checkQuery).trim();
     if (!rawQuery) {
@@ -321,43 +358,34 @@ export default function HomePage() {
             "ไม่พบข้อมูลสมาชิก กรุณาตรวจสอบเบอร์มือถือหรืออีเมลอีกครั้งครับ"
           );
         } else {
-          const [, , pendingPts] = await Promise.all([
-            fetchRedemptionHistory(existingMember.id),
-            fetchRaffleSummaries(existingMember.id),
-            fetchPendingPoints(existingMember.id),
-          ]);
-          setResult({
-            nickname: existingMember.nickname,
-            contact: existingMember.contact,
-            points: existingMember.points || 0,
-            pendingPoints: pendingPts,
-            checkOnly: true,
-          });
+          await openMemberResult(existingMember);
         }
       } else {
-        // 1. ค้นหาจากสมาชิกที่ลงทะเบียนไว้ (กรณีไม่มีมือถือ ร้านสมัครให้ด้วยชื่อเล่น)
-        const { data: matchedMember, error: memberErr } = await supabase
+        // ป้องกันการพิมพ์สั้นเกินไปจนรายชื่อเยอะเกิน
+        if (rawQuery.length < 3) {
+          setError(
+            "กรุณาพิมพ์ชื่ออย่างน้อย 3 ตัวอักษร (เช่น ป้าแดง) หรือกรอกเบอร์โทร 10 หลักครับ"
+          );
+          setLoading(false);
+          return;
+        }
+
+        // 1. ค้นหาจากสมาชิกทั้งหมดที่ชื่อตรงคำค้นหา (ไม่ใช้ limit(1))
+        const { data: matchedMembers, error: memberErr } = await supabase
           .from("members")
           .select("id, nickname, contact, points")
           .ilike("nickname", `%${rawQuery}%`)
-          .limit(1)
-          .maybeSingle();
+          .order("nickname", { ascending: true })
+          .limit(20);
 
         if (memberErr) throw memberErr;
 
-        if (matchedMember) {
-          const [, , pendingPts] = await Promise.all([
-            fetchRedemptionHistory(matchedMember.id),
-            fetchRaffleSummaries(matchedMember.id),
-            fetchPendingPoints(matchedMember.id),
-          ]);
-          setResult({
-            nickname: matchedMember.nickname,
-            contact: matchedMember.contact,
-            points: matchedMember.points || 0,
-            pendingPoints: pendingPts,
-            checkOnly: true,
-          });
+        if (matchedMembers && matchedMembers.length === 1) {
+          // เจอคนเดียว -> เปิดหน้าแต้มทันที
+          await openMemberResult(matchedMembers[0]);
+        } else if (matchedMembers && matchedMembers.length > 1) {
+          // เจอหลายคน -> ให้ลูกค้าจิ้มเลือกเองว่าตัวเองคือคนไหน
+          setMemberChoices(matchedMembers);
         } else {
           // 2. ถ้าไม่พบในสมาชิก -> ค้นหาสิทธิ์จับฉลากของลูกค้าทั่วไป (ไม่มีมือถือ)
           const { data: campaigns } = await supabase
@@ -1131,7 +1159,35 @@ export default function HomePage() {
                 >
                   {loading ? "กำลังตรวจสอบ..." : "ตรวจสอบแต้ม & สิทธิ์"}
                 </button>
-
+{memberChoices.length > 0 && (
+                  <div className="bg-orange-50 border border-orange-200 rounded-2xl p-3.5 space-y-2 text-left">
+                    <p className="text-xs font-bold text-orange-800">
+                      พบ {memberChoices.length} รายการ กรุณาเลือกรายชื่อของคุณ:
+                    </p>
+                    <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                      {memberChoices.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => openMemberResult(m)}
+                          className="w-full text-left bg-white hover:bg-orange-100/70 border border-orange-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-gray-800 truncate">
+                              คุณ{m.nickname}
+                            </div>
+                            <div className="text-xs text-gray-500 truncate">
+                              {maskContact(m.contact)}
+                            </div>
+                          </div>
+                          <span className="text-xs font-semibold text-orange-600 shrink-0">
+                            ดูแต้ม →
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {error && (
                   <p className="text-red-500 text-sm text-center">{error}</p>
                 )}
