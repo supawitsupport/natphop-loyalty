@@ -876,6 +876,25 @@ const [savingEdit, setSavingEdit] = useState(false);
   const totalPoints = members.reduce((sum, m) => sum + (m.points || 0), 0);
   const pendingCount = team.filter((t) => t.role === "pending").length;
 
+  // รวมจำนวนรายการที่ค้างดำเนินการทั้งหมด (แต้มรออนุมัติ + พนักงานรออนุมัติ)
+  const totalPendingAlerts =
+    pendingPointLogs.length + (role === "admin" ? pendingCount : 0);
+
+  // อัปเดตตัวเลขสีแดง (Badge) บนไอคอนแอปบนหน้าจอมือถือ/คอมพิวเตอร์
+  useEffect(() => {
+    if (typeof navigator === "undefined") return;
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+
+    if (totalPendingAlerts > 0 && nav.setAppBadge) {
+      nav.setAppBadge(totalPendingAlerts).catch(() => {});
+    } else if (nav.clearAppBadge) {
+      nav.clearAppBadge().catch(() => {});
+    }
+  }, [totalPendingAlerts]);
+
   if (authLoading) {
     return (
       <main className="min-h-screen bg-[#FFF7ED] flex items-center justify-center p-4">
@@ -2065,6 +2084,18 @@ const [savingEdit, setSavingEdit] = useState(false);
   </div>
 )}
 <AdminInstallPrompt />
+{/* ปุ่มกระดิ่งเตือนลอยมุมขวาล่าง แสดงเฉพาะเมื่อมีรายการค้าง */}
+      {totalPendingAlerts > 0 && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          className="fixed bottom-5 right-5 z-40 flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded-full shadow-2xl transition cursor-pointer animate-bounce"
+          title="มีรายการค้างดำเนินการ กดเพื่อเลื่อนขึ้นไปดู"
+        >
+          <span className="text-xl leading-none">🔔</span>
+          <span className="font-bold text-sm">{totalPendingAlerts}</span>
+        </button>
+      )}
     </main>
   );
 }
