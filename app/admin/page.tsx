@@ -7,6 +7,7 @@ import type { User } from "@supabase/supabase-js";
 import RedeemRewardDialog from "@/app/components/RedeemRewardDialog";
 import AdminInstallPrompt from "@/app/components/AdminInstallPrompt";
 import AddPointsDialog from "@/app/components/AddPointsDialog";
+import PushNotificationButton from "../components/PushNotificationButton";
 
 type Member = {
   id: string;
@@ -1040,6 +1041,7 @@ const [savingEdit, setSavingEdit] = useState(false);
             >
               {soundEnabled ? "🔔 เปิดเสียงแจ้งเตือน" : "🔕 ปิดเสียงอยู่"}
             </button>
+            <PushNotificationButton userEmail={user.email} />
             <button
               onClick={handleLogout}
               className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm bg-gray-200 hover:bg-gray-300 text-gray-700 cursor-pointer whitespace-nowrap"
