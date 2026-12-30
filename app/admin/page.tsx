@@ -2084,12 +2084,12 @@ const [savingEdit, setSavingEdit] = useState(false);
   </div>
 )}
 <AdminInstallPrompt />
-{/* ปุ่มกระดิ่งเตือนลอยมุมขวาล่าง แสดงเฉพาะเมื่อมีรายการค้าง */}
+{/* ปุ่มกระดิ่งเตือนลอยมุมขวาบน แสดงเฉพาะเมื่อมีรายการค้าง */}
       {totalPendingAlerts > 0 && (
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-          className="fixed bottom-4 right-4 z-40 flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded-full shadow-2xl transition cursor-pointer animate-bounce"
+          className="fixed top-4 right-4 z-40 flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-2.5 rounded-full shadow-2xl transition cursor-pointer animate-bounce"
           title="มีรายการค้างดำเนินการ กดเพื่อเลื่อนขึ้นไปดู"
         >
           <span className="text-xl leading-none">🔔</span>
