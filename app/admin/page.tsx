@@ -1831,7 +1831,33 @@ export default function AdminPage() {
           ให้พนักงานสแกนเพื่อเข้าสู่ระบบและติดตั้งแอป
         </p>
       </div>
-      {showCustomerQR && (
+      
+
+      <div className="bg-white border-2 border-orange-200 rounded-2xl p-3 inline-block">
+        <img
+          src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
+            `${window.location.origin}/admin`
+          )}`}
+          alt="QR Code สำหรับพนักงานเข้าสู่ระบบหลังร้าน"
+          className="w-52 h-52 mx-auto"
+        />
+      </div>
+
+      <p className="text-[11px] text-gray-400 break-all">
+        {typeof window !== "undefined" ? `${window.location.origin}/admin` : ""}
+      </p>
+
+      <button
+        type="button"
+        onClick={() => setShowStaffQR(false)}
+        className="w-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold py-2.5 rounded-xl cursor-pointer transition"
+      >
+        ปิดหน้าต่าง
+      </button>
+    </div>
+  </div>
+)}
+{showCustomerQR && (
   <div
     className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
     onClick={() => setShowCustomerQR(false)}
@@ -1866,31 +1892,6 @@ export default function AdminPage() {
       <button
         type="button"
         onClick={() => setShowCustomerQR(false)}
-        className="w-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold py-2.5 rounded-xl cursor-pointer transition"
-      >
-        ปิดหน้าต่าง
-      </button>
-    </div>
-  </div>
-)}
-
-      <div className="bg-white border-2 border-orange-200 rounded-2xl p-3 inline-block">
-        <img
-          src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
-            `${window.location.origin}/admin`
-          )}`}
-          alt="QR Code สำหรับพนักงานเข้าสู่ระบบหลังร้าน"
-          className="w-52 h-52 mx-auto"
-        />
-      </div>
-
-      <p className="text-[11px] text-gray-400 break-all">
-        {typeof window !== "undefined" ? `${window.location.origin}/admin` : ""}
-      </p>
-
-      <button
-        type="button"
-        onClick={() => setShowStaffQR(false)}
         className="w-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold py-2.5 rounded-xl cursor-pointer transition"
       >
         ปิดหน้าต่าง
