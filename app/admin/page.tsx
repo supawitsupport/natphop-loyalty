@@ -255,6 +255,18 @@ export default function AdminPage() {
     setTeam([]);
   };
 
+  const handleCopyStaffInvite = async () => {
+  const url = `${window.location.origin}/admin`;
+  const text = `ลิงก์ติดตั้งแอปหลังร้าน (นัดพบชาบูเสียบไม้ By ครูเต๊าะ)\nกดเปิดลิงก์นี้แล้วเลือก "ติดตั้งแอปหลังร้าน" หรือ "เพิ่มไปยังหน้าจอโฮม" ได้เลย:\n${url}`;
+  try {
+    await navigator.clipboard.writeText(text);
+    setLatestAlert("📋 คัดลอกลิงก์ติดตั้งแอปสำหรับพนักงานแล้ว! นำไปวางส่งใน LINE ได้เลย");
+    setTimeout(() => setLatestAlert(null), 5000);
+  } catch {
+    window.prompt("คัดลอกข้อความนี้ไปส่งให้พนักงาน:", text);
+  }
+};
+
   const playNotificationSound = () => {
     try {
       const AudioContextClass =
@@ -1557,6 +1569,29 @@ export default function AdminPage() {
                     รีเฟรช
                   </button>
                 )}
+                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+             <button
+               type="button"
+               onClick={handleCopyStaffInvite}
+               className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition cursor-pointer whitespace-nowrap"
+             >
+               📋 คัดลอกลิงก์ส่งพนักงาน
+             </button>
+             {showTeam && (
+               <button
+                 onClick={fetchTeam}
+                 className="text-xs sm:text-sm font-medium text-orange-600 hover:text-orange-700 cursor-pointer whitespace-nowrap px-2 py-1"
+               >
+                 รีเฟรช
+               </button>
+             )}
+             <button
+               onClick={() => setShowTeam((prev) => !prev)}
+               className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition cursor-pointer whitespace-nowrap"
+             >
+               {showTeam ? "ย่อเก็บ ▲" : "ขยายดู ▼"}
+             </button>
+           </div>
                 <button
                   onClick={() => setShowTeam((prev) => !prev)}
                   className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition cursor-pointer whitespace-nowrap"
