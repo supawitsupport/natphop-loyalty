@@ -24,11 +24,25 @@ export default function PushNotificationButton({ userEmail }: { userEmail?: stri
       return;
     }
 
-    navigator.serviceWorker.ready.then((registration) => {
-      registration.pushManager.getSubscription().then((sub) => {
-        if (sub) setIsSubscribed(true);
-      });
-    });
+    const checkSubscription = async () => {
+      try {
+        // ลงทะเบียนหรือดึง Service Worker ที่มีอยู่ทันที ไม่รอ .ready แบบเปล่าๆ
+        const registration =
+          (await navigator.serviceWorker.getRegistration("/sw.js")) ||
+          (await navigator.serviceWorker.register("/sw.js"));
+
+        const sub = await registration.pushManager.getSubscription();
+        if (sub && Notification.permission === "granted") {
+          setIsSubscribed(true);
+        } else {
+          setIsSubscribed(false);
+        }
+      } catch (err) {
+        console.error("Error checking push subscription:", err);
+      }
+    };
+
+    checkSubscription();
   }, []);
 
   const handleSubscribe = async () => {

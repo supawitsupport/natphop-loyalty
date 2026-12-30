@@ -18,6 +18,8 @@ self.addEventListener("push", function (event) {
     icon: "/icon.png",
     badge: "/icon.png",
     vibrate: [200, 100, 200],
+    tag: "point-submission",
+    renotify: true,
     data: { url: data.url || "/admin" },
   };
 
