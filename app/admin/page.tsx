@@ -119,6 +119,8 @@ export default function AdminPage() {
   const [showLogs, setShowLogs] = useState(false);
   const [showAddPointsDialog, setShowAddPointsDialog] = useState(false);
 
+  const [showStaffQR, setShowStaffQR] = useState(false);
+
   const [selectedMemberForRedeem, setSelectedMemberForRedeem] =
     useState<Member | null>(null);
   const [minPointsRequired, setMinPointsRequired] = useState<number | null>(
@@ -1577,6 +1579,13 @@ export default function AdminPage() {
              >
                📋 คัดลอกลิงก์ส่งพนักงาน
              </button>
+             <button
+  type="button"
+  onClick={() => setShowStaffQR(true)}
+  className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 transition cursor-pointer whitespace-nowrap"
+>
+  📱 QR Code
+</button>
              {showTeam && (
                <button
                  onClick={fetchTeam}
@@ -1794,7 +1803,50 @@ export default function AdminPage() {
     setTimeout(() => setLatestAlert(null), 5000);
     fetchMembersAndLogs();
   }}
-/><AdminInstallPrompt />
+/>
+{showStaffQR && (
+  <div
+    className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+    onClick={() => setShowStaffQR(false)}
+  >
+    <div
+      className="bg-white rounded-3xl shadow-2xl w-full max-w-xs p-6 text-center space-y-4"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div>
+        <h3 className="text-lg font-bold text-gray-800">
+          📱 QR Code หลังร้าน
+        </h3>
+        <p className="text-xs text-gray-500 mt-1">
+          ให้พนักงานสแกนเพื่อเข้าสู่ระบบและติดตั้งแอป
+        </p>
+      </div>
+
+      <div className="bg-white border-2 border-orange-200 rounded-2xl p-3 inline-block">
+        <img
+          src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
+            `${window.location.origin}/admin`
+          )}`}
+          alt="QR Code สำหรับพนักงานเข้าสู่ระบบหลังร้าน"
+          className="w-52 h-52 mx-auto"
+        />
+      </div>
+
+      <p className="text-[11px] text-gray-400 break-all">
+        {typeof window !== "undefined" ? `${window.location.origin}/admin` : ""}
+      </p>
+
+      <button
+        type="button"
+        onClick={() => setShowStaffQR(false)}
+        className="w-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold py-2.5 rounded-xl cursor-pointer transition"
+      >
+        ปิดหน้าต่าง
+      </button>
+    </div>
+  </div>
+)}
+<AdminInstallPrompt />
     </main>
   );
 }
