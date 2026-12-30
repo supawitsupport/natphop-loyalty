@@ -2,19 +2,30 @@ import { NextResponse } from "next/server";
 import * as webpush from "web-push";
 import { createClient } from "@supabase/supabase-js";
 
-webpush.setVapidDetails(
-  process.env.VAPID_SUBJECT || "mailto:supawit.support@gmail.com",
-  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
-  process.env.NEXT_PUBLIC_VAPID_PRIVATE_KEY!
-);
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
-
 export async function POST(req: Request) {
   try {
+    const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    const privateKey =
+      process.env.VAPID_PRIVATE_KEY || process.env.NEXT_PUBLIC_VAPID_PRIVATE_KEY;
+
+    if (!publicKey || !privateKey) {
+      return NextResponse.json(
+        { error: "Missing VAPID keys in environment variables" },
+        { status: 500 }
+      );
+    }
+
+    webpush.setVapidDetails(
+      process.env.VAPID_SUBJECT || "mailto:supawit.support@gmail.com",
+      publicKey,
+      privateKey
+    );
+
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    );
+
     const { title, body, url } = await req.json();
 
     const { data: subscriptions, error } = await supabase
@@ -36,8 +47,8 @@ export async function POST(req: Request) {
     });
 
     const options = {
-      TTL: 60 * 60 * 24, // เก็บข้อความไว้ในเซิร์ฟเวอร์ FCM 24 ชม. กรณีเครื่องปิดเน็ต
-      urgency: "high" as const, // บังคับให้ส่งทันทีแม้ปิดหน้าจอหรือปิดแอป
+      TTL: 60 * 60 * 24,
+      urgency: "high" as const,
     };
 
     const expiredIds: string[] = [];
@@ -60,7 +71,6 @@ export async function POST(req: Request) {
           return true;
         } catch (err: any) {
           const statusCode = err?.statusCode;
-          // หากเครื่องนั้นถอนการติดตั้งหรือหมดอายุ (404/410) ให้เตรียมลบทิ้งจากฐานข้อมูล
           if (statusCode === 404 || statusCode === 410) {
             expiredIds.push(sub.id);
           }
@@ -72,7 +82,6 @@ export async function POST(req: Request) {
       })
     );
 
-    // ลบ subscription ที่หมดอายุออกจาก Supabase อัตโนมัติ
     if (expiredIds.length > 0) {
       await supabase.from("push_subscriptions").delete().in("id", expiredIds);
     }
@@ -83,7 +92,7 @@ export async function POST(req: Request) {
       sent: results.filter((r) => r.status === "fulfilled").length,
       failed: results.filter((r) => r.status === "rejected").length,
       cleaned: expiredIds.length,
-      errors, // ช่วยให้เราเห็นสาเหตุทันทีถ้ายังส่งไม่เข้า
+      errors,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
