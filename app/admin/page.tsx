@@ -259,13 +259,31 @@ export default function AdminPage() {
 
   const handleCopyStaffInvite = async () => {
   const url = `${window.location.origin}/admin`;
-  const text = `ลิงก์ติดตั้งแอปหลังร้าน (นัดพบชาบูเสียบไม้ By ครูเต๊าะ)\nกดเปิดลิงก์นี้แล้วเลือก "ติดตั้งแอปหลังร้าน" หรือ "เพิ่มไปยังหน้าจอโฮม" ได้เลย:\n${url}`;
+  const shareText = `ลิงก์ติดตั้งแอปหลังร้าน (นัดพบชาบูเสียบไม้ By ครูเต๊าะ)\nกดเปิดลิงก์นี้แล้วเลือก "ติดตั้งแอปหลังร้าน" หรือ "เพิ่มไปยังหน้าจอโฮม" ได้เลย:`;
+
+  // ถ้าเป็นมือถือหรือเบราว์เซอร์ที่รองรับเมนูแชร์ (Web Share API)
+  if (typeof navigator !== "undefined" && navigator.share) {
+    try {
+      await navigator.share({
+        title: "ติดตั้งแอปหลังร้าน นัดพบชาบูเสียบไม้",
+        text: shareText,
+        url,
+      });
+      return;
+    } catch {
+      // กรณีผู้ใช้กดยกเลิกหน้าต่างแชร์ ไม่ต้องทำอะไร
+      return;
+    }
+  }
+
+  // Fallback สำหรับคอมพิวเตอร์ที่ไม่มีเมนูแชร์ -> คัดลอกให้อัตโนมัติ
+  const fullText = `${shareText}\n${url}`;
   try {
-    await navigator.clipboard.writeText(text);
-    setLatestAlert("📋 คัดลอกลิงก์ติดตั้งแอปสำหรับพนักงานแล้ว! นำไปวางส่งใน LINE ได้เลย");
+    await navigator.clipboard.writeText(fullText);
+    setLatestAlert("📋 คัดลอกลิงก์แล้ว (อุปกรณ์นี้ไม่รองรับเมนูแชร์) นำไปวางส่งได้เลย");
     setTimeout(() => setLatestAlert(null), 5000);
   } catch {
-    window.prompt("คัดลอกข้อความนี้ไปส่งให้พนักงาน:", text);
+    window.prompt("คัดลอกข้อความนี้ไปส่งให้พนักงาน:", fullText);
   }
 };
 
@@ -1543,72 +1561,56 @@ export default function AdminPage() {
 {/* โซนจัดการทีมงาน & สิทธิ์ (แสดงเฉพาะ Admin) */}
         {isAdmin && (
           <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-base sm:text-lg font-bold text-gray-800">
-                    👥 จัดการสิทธิ์และพนักงาน
-                  </h2>
-                  {pendingCount > 0 && (
-                    <span className="bg-red-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
-                      รออนุมัติ {pendingCount} คน
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  {showTeam
-                    ? `กำลังแสดง ${team.length} รายชื่อ`
-                    : `กดเพื่อขยายดูทั้งหมด (${team.length} รายชื่อ)`}
-                </p>
-              </div>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+  <div className="min-w-0">
+    <div className="flex items-center gap-2 flex-wrap">
+      <h2 className="text-base sm:text-lg font-bold text-gray-800">
+        👥 จัดการสิทธิ์และพนักงาน
+      </h2>
+      {pendingCount > 0 && (
+        <span className="bg-red-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+          รออนุมัติ {pendingCount} คน
+        </span>
+      )}
+    </div>
+    <p className="text-xs text-gray-500 mt-0.5">
+      {showTeam
+        ? `กำลังแสดง ${team.length} รายชื่อ`
+        : `กดเพื่อขยายดูทั้งหมด (${team.length} รายชื่อ)`}
+    </p>
+  </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                {showTeam && (
-                  <button
-                    onClick={fetchTeam}
-                    className="text-xs sm:text-sm font-medium text-orange-600 hover:text-orange-700 cursor-pointer whitespace-nowrap px-2 py-1"
-                  >
-                    รีเฟรช
-                  </button>
-                )}
-                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-             <button
-               type="button"
-               onClick={handleCopyStaffInvite}
-               className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition cursor-pointer whitespace-nowrap"
-             >
-               📋 คัดลอกลิงก์ส่งพนักงาน
-             </button>
-             <button
-  type="button"
-  onClick={() => setShowStaffQR(true)}
-  className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 transition cursor-pointer whitespace-nowrap"
->
-  📱 QR Code
-</button>
-             {showTeam && (
-               <button
-                 onClick={fetchTeam}
-                 className="text-xs sm:text-sm font-medium text-orange-600 hover:text-orange-700 cursor-pointer whitespace-nowrap px-2 py-1"
-               >
-                 รีเฟรช
-               </button>
-             )}
-             <button
-               onClick={() => setShowTeam((prev) => !prev)}
-               className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition cursor-pointer whitespace-nowrap"
-             >
-               {showTeam ? "ย่อเก็บ ▲" : "ขยายดู ▼"}
-             </button>
-           </div>
-                <button
-                  onClick={() => setShowTeam((prev) => !prev)}
-                  className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition cursor-pointer whitespace-nowrap"
-                >
-                  {showTeam ? "ย่อเก็บ ▲" : "ขยายดู ▼"}
-                </button>
-              </div>
-            </div>
+  <div className="flex items-center gap-2 flex-wrap sm:shrink-0">
+    {showTeam && (
+      <button
+        onClick={fetchTeam}
+        className="text-xs sm:text-sm font-medium text-orange-600 hover:text-orange-700 cursor-pointer whitespace-nowrap px-2 py-1"
+      >
+        รีเฟรช
+      </button>
+    )}
+    <button
+      type="button"
+      onClick={handleCopyStaffInvite}
+      className="flex-1 sm:flex-none text-xs font-semibold px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition cursor-pointer whitespace-nowrap"
+    >
+      📤ส่งลิงก์จัดการร้าน
+    </button>
+    <button
+      type="button"
+      onClick={() => setShowStaffQR(true)}
+      className="flex-1 sm:flex-none text-xs font-semibold px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 transition cursor-pointer whitespace-nowrap"
+    >
+      📱QR Code
+    </button>
+    <button
+      onClick={() => setShowTeam((prev) => !prev)}
+      className="text-xs font-semibold px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition cursor-pointer whitespace-nowrap"
+    >
+      {showTeam ? "ย่อเก็บ ▲" : "ขยายดู ▼"}
+    </button>
+  </div>
+</div>
 
             {showTeam && (
               <div className="mt-4 pt-3 border-t border-gray-100">
