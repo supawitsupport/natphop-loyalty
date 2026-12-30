@@ -120,6 +120,7 @@ export default function AdminPage() {
   const [showAddPointsDialog, setShowAddPointsDialog] = useState(false);
 
   const [showStaffQR, setShowStaffQR] = useState(false);
+  const [showCustomerQR, setShowCustomerQR] = useState(false);
 
   const [selectedMemberForRedeem, setSelectedMemberForRedeem] =
     useState<Member | null>(null);
@@ -1186,6 +1187,13 @@ export default function AdminPage() {
 >
   + เพิ่มแต้มหน้าร้าน
 </button>
+<button
+  type="button"
+  onClick={() => setShowCustomerQR(true)}
+  className="text-xs sm:text-sm font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer"
+>
+  📱 QR ลูกค้า
+</button>
             </div>
           </div>
 
@@ -1823,6 +1831,48 @@ export default function AdminPage() {
           ให้พนักงานสแกนเพื่อเข้าสู่ระบบและติดตั้งแอป
         </p>
       </div>
+      {showCustomerQR && (
+  <div
+    className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+    onClick={() => setShowCustomerQR(false)}
+  >
+    <div
+      className="bg-white rounded-3xl shadow-2xl w-full max-w-xs p-6 text-center space-y-4"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div>
+        <h3 className="text-lg font-bold text-gray-800">
+          📱 QR Code สำหรับลูกค้า
+        </h3>
+        <p className="text-xs text-gray-500 mt-1">
+          ให้ลูกค้าสแกนเพื่อสมัครสมาชิก เช็กแต้ม หรือรับแต้มสะสม
+        </p>
+      </div>
+
+      <div className="bg-white border-2 border-orange-200 rounded-2xl p-3 inline-block">
+        <img
+          src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
+            window.location.origin
+          )}`}
+          alt="QR Code หน้าลูกค้า นัดพบชาบูเสียบไม้"
+          className="w-52 h-52 mx-auto"
+        />
+      </div>
+
+      <p className="text-[11px] text-gray-400 break-all">
+        {typeof window !== "undefined" ? window.location.origin : ""}
+      </p>
+
+      <button
+        type="button"
+        onClick={() => setShowCustomerQR(false)}
+        className="w-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold py-2.5 rounded-xl cursor-pointer transition"
+      >
+        ปิดหน้าต่าง
+      </button>
+    </div>
+  </div>
+)}
 
       <div className="bg-white border-2 border-orange-200 rounded-2xl p-3 inline-block">
         <img
