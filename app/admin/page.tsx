@@ -106,6 +106,9 @@ export default function AdminPage() {
   const [logs, setLogs] = useState<PointLog[]>([]);
   const [pendingPointLogs, setPendingPointLogs] = useState<PointLog[]>([]);
   const [lifetimePointsMap, setLifetimePointsMap] = useState(new Map());
+
+  const [totalPurchaseMap, setTotalPurchaseMap] = useState(new Map<string, number>());
+
   const [team, setTeam] = useState<AdminUser[]>([]);
   const [showTeam, setShowTeam] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -355,7 +358,7 @@ const [savingEdit, setSavingEdit] = useState(false);
         .order("created_at", { ascending: true }),
       supabase
         .from("point_logs")
-        .select("member_id, change_amount, approval_status")
+        .select("member_id, change_amount, approval_status, purchase_amount")
         .gt("change_amount", 0),
       supabase
         .from("settings")
@@ -373,10 +376,24 @@ const [savingEdit, setSavingEdit] = useState(false);
         .eq("is_active", true),
         
     ]);
+    if (!earnedRes.error && earnedRes.data) {
+      const map = new Map<string, number>();
+      const purchaseMap = new Map<string, number>();
+      for (const row of earnedRes.data) {
+        if (row.approval_status === "pending") continue;
+        const prev = map.get(row.member_id) || 0;
+        map.set(row.member_id, prev + (row.change_amount || 0));
 
-    if (!membersRes.error && membersRes.data) {
-      setMembers(membersRes.data);
+        const prevPurchase = purchaseMap.get(row.member_id) || 0;
+        purchaseMap.set(
+          row.member_id,
+          prevPurchase + (Number(row.purchase_amount) || 0)
+        );
+      }
+      setLifetimePointsMap(map);
+      setTotalPurchaseMap(purchaseMap);    
     }
+
     if (!logsRes.error && logsRes.data) {
       setLogs(logsRes.data as PointLog[]);
     }
@@ -1337,6 +1354,7 @@ playRejectSound();
                     member.created_at;
                   const lifetimePts =
                     lifetimePointsMap.get(member.id) || member.points || 0;
+                  const totalPurchase = totalPurchaseMap.get(member.id) || 0;
                   const canRedeem =
                     minPointsRequired !== null &&
                     (member.points || 0) >= minPointsRequired;
@@ -1354,8 +1372,11 @@ playRejectSound();
                             {formatContact(member.contact)}
                           </p>
                           <p className="text-xs text-purple-700 font-semibold mt-0.5">
-                            สะสมรวมทั้งหมด: {lifetimePts} แต้ม
+                            สะสมรวมทั้งหมด: {lifetimePts} แต้ม 
                           </p>
+                          <p className="text-xs text-emerald-700 font-semibold mt-0.5">
+                                ยอดซื้อรวม: {totalPurchase.toLocaleString()} บาท
+                                </p>
                           <p className="text-xs text-gray-400 mt-0.5">
                             ล่าสุด: {formatThaiDateTime(lastTime)}
                           </p>
