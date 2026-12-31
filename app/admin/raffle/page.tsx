@@ -1622,7 +1622,7 @@ export default function AdminRafflePage() {
                 .getElementById("raffle-entries-section")
                 ?.scrollIntoView({ behavior: "smooth" });
             }}
-            className="fixed top-4 right-5 z-50 flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2.5 rounded-full shadow-xl border-2 border-white animate-bounce cursor-pointer transition"
+            className="fixed top-4 right-5 z-50 flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2.5 rounded-full shadow-xl animate-bounce cursor-pointer transition"
           >
             <span className="text-lg leading-none">🔔</span>
             <span className="text-sm">{poolStats.pendingEntries.length}</span>
