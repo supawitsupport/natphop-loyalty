@@ -8,6 +8,8 @@ import RedeemRewardDialog from "@/app/components/RedeemRewardDialog";
 import AdminInstallPrompt from "@/app/components/AdminInstallPrompt";
 import AddPointsDialog from "@/app/components/AddPointsDialog";
 import PushNotificationButton from "../components/PushNotificationButton";
+import { playApproveSound, playRejectSound } from "@/lib/sound";
+
 
 type Member = {
   id: string;
@@ -563,7 +565,7 @@ const [savingEdit, setSavingEdit] = useState(false);
       alert(`อัปเดตสถานะรายการไม่สำเร็จ: ${logErr.message}`);
       return;
     }
-
+playApproveSound();
     setLatestAlert(
       `✅ อนุมัติ +${log.change_amount} แต้ม ให้คุณ${member.nickname} เรียบร้อย!`
     );
@@ -587,7 +589,7 @@ const [savingEdit, setSavingEdit] = useState(false);
       alert(`ลบรายการไม่สำเร็จ: ${error.message}`);
       return;
     }
-
+playRejectSound();
     fetchMembersAndLogs();
   };
 

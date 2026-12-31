@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { playApproveSound } from "@/lib/sound";
 
 type StoreMode = "points_only" | "raffle_only" | "both";
 
@@ -264,13 +265,13 @@ export default function AdminRafflePage() {
       .update({ approval_status: "approved" })
       .eq("id", entryId);
 
-    if (err) {
-      setError(`อนุมัติรายการไม่สำเร็จ: ${err.message}`);
-    } else if (selectedCampaignId) {
-      await fetchEntries(selectedCampaignId);
-      showSuccess("อนุมัติสิทธิ์เข้ากล่องสุ่มเรียบร้อยแล้ว");
-    }
-  };
+   if (err) {
+   setError(`อนุมัติรายการไม่สำเร็จ: ${err.message}`);
+ } else if (selectedCampaignId) {
+   playApproveSound(); // <--- เพิ่มบรรทัดนี้
+   await fetchEntries(selectedCampaignId);
+   showSuccess("อนุมัติสิทธิ์เข้ากล่องสุ่มเรียบร้อยแล้ว");
+ }
 
   const openCreateCampaign = () => {
     setEditingCampaignId(null);
@@ -1614,4 +1615,4 @@ export default function AdminRafflePage() {
       </div>
     </main>
   );
-}
+}};
