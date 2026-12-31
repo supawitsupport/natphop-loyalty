@@ -1487,8 +1487,7 @@ playRejectSound();
                       <th className="py-3 px-2">ชื่อเล่น</th>
                       <th className="py-3 px-2">เบอร์ / อีเมล</th>
                       <th className="py-3 px-2 text-center">แต้มคงเหลือ</th>
-                      <th className="py-3 px-2 text-center">สะสมรวม</th>
-                      <th className="py-3 px-2 text-center">สะสมรวม</th>
+                        <th className="py-3 px-2 text-center">สะสมรวม</th>
                         <th className="py-3 px-2 text-center">ยอดซื้อรวม</th>
                       <th className="py-3 px-2">อัปเดตล่าสุด</th>
                       <th className="py-3 px-2 text-right">จัดการ</th>
