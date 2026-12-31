@@ -43,7 +43,7 @@ function getTeamRoleBadge(t: AdminUser) {
   if (t.role === "admin") {
     if (t.email.toLowerCase() === PRIMARY_ADMIN_EMAIL) {
       return {
-        label: "👑 ผู้ดูแลระบบ",
+        label: "👑 Administrator",
         className: "bg-purple-100 text-purple-700",
       };
     }
@@ -1034,11 +1034,17 @@ playRejectSound();
               <span
                 className={`text-xs font-bold px-2.5 py-0.5 rounded-full whitespace-nowrap ${
                   isAdmin
-                    ? "bg-orange-100 text-orange-700"
+                    ? user.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL
+                      ? "bg-purple-100 text-purple-700"
+                      : "bg-orange-100 text-orange-700"
                     : "bg-blue-100 text-blue-700"
                 }`}
               >
-                {isAdmin ? "👑 แอดมิน" : "🧑‍🍳 พนักงานร้าน"}
+                {isAdmin
+                  ? user.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL
+                    ? "👑 Admin/ผูดูแลระบบ"
+                    : "🏠 เจ้าของร้าน/หุ้นส่วน"
+                  : "🧑‍🍳 พนักงานร้าน"}
               </span>
             </div>
             <p className="text-xs sm:text-sm text-green-600 font-medium mt-1.5 break-all">
@@ -1794,7 +1800,7 @@ playRejectSound();
       onClick={() => handleChangeTeamRole(t.email, "admin")}
       className="flex-1 bg-orange-100 active:bg-orange-200 text-orange-800 text-xs py-2 rounded-lg cursor-pointer"
     >
-      ให้เป็นแอดมิน
+      ให้เป็นเจ้าของร้าน
     </button>
   )}
   {t.email.toLowerCase() !== PRIMARY_ADMIN_EMAIL &&
@@ -1865,7 +1871,7 @@ playRejectSound();
       onClick={() => handleChangeTeamRole(t.email, "admin")}
       className="bg-orange-100 hover:bg-orange-200 text-orange-800 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
     >
-      ให้เป็นแอดมิน
+      ให้เป็นเจ้าของร้าน
     </button>
   )}
   {t.email.toLowerCase() !== PRIMARY_ADMIN_EMAIL &&
@@ -1879,7 +1885,7 @@ playRejectSound();
     )}
   {t.email.toLowerCase() === PRIMARY_ADMIN_EMAIL && (
     <span className="text-xs text-gray-400 font-medium px-2 py-1">
-      🔒 บัญชีหลัก
+      🔒 บัญชีระบบ
     </span>
   )}
 </div>
