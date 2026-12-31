@@ -100,6 +100,7 @@ export default function AdminPage() {
   const [user, setUser] = useState<User | null>(null);
   const [role, setRole] = useState<"admin" | "staff" | "pending" | null>(null);
   const [authError, setAuthError] = useState("");
+  const [pendingRaffleCount, setPendingRaffleCount] = useState(0);
 
   const [members, setMembers] = useState<Member[]>([]);
   const [logs, setLogs] = useState<PointLog[]>([]);
@@ -336,7 +337,7 @@ const [savingEdit, setSavingEdit] = useState(false);
       settingRes,
       ppbRes,
       rewardsRes,
-    ] = await Promise.all([
+          ] = await Promise.all([
       supabase
         .from("members")
         .select("*")
@@ -370,6 +371,7 @@ const [savingEdit, setSavingEdit] = useState(false);
         .from("rewards")
         .select("points_required, start_date, end_date, is_active")
         .eq("is_active", true),
+        
     ]);
 
     if (!membersRes.error && membersRes.data) {
@@ -406,6 +408,12 @@ const [savingEdit, setSavingEdit] = useState(false);
       if (activeRewards.length > 0) {
         const minPts = Math.min(...activeRewards.map((r) => r.points_required));
         setMinPointsRequired(minPts);
+        const { count: pendingRaffle } = await supabase
+      .from("raffle_entries")
+      .select("id", { count: "exact", head: true })
+      .eq("approval_status", "pending");
+
+    setPendingRaffleCount(pendingRaffle || 0);
       } else {
         setMinPointsRequired(null);
       }
@@ -1047,11 +1055,16 @@ playRejectSound();
               </Link>
             )}
             <Link
-              href="/admin/raffle"
-              className="flex-1 sm:flex-none text-center px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm bg-purple-600 hover:bg-purple-700 text-white transition shadow-sm whitespace-nowrap"
-            >
-              🎉 ระบบจับฉลาก
-            </Link>
+  href="/admin/raffle"
+  className="relative bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition shadow-sm"
+>
+  🎉 ระบบจับฉลาก
+  {pendingRaffleCount > 0 && (
+    <span className="absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 flex items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold shadow-md">
+      {pendingRaffleCount}
+    </span>
+  )}
+</Link>
             
             <button
               onClick={handleToggleSound}
