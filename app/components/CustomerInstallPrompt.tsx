@@ -9,11 +9,12 @@ interface BeforeInstallPromptEvent extends Event {
 
 const HIDE_KEY = "hide_customer_install_prompt";
 
+type Mode = "prompt" | "ios" | "inapp" | "android-other" | null;
+
 export default function CustomerInstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [showBanner, setShowBanner] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
+  const [mode, setMode] = useState<Mode>(null);
 
   useEffect(() => {
     // ถ้าลูกค้าเคยกดปิดไปแล้ว หรือกำลังเปิดใช้งานในโหมดแอปอยู่แล้ว ไม่ต้องแสดงซ้ำ
@@ -26,26 +27,43 @@ export default function CustomerInstallPrompt() {
         true;
     if (isStandalone) return;
 
-    // เช็กว่าเป็น iPhone / iPad หรือไม่
     const ua = window.navigator.userAgent.toLowerCase();
     const iosDevice = /iphone|ipad|ipod/.test(ua);
-    if (iosDevice) {
-      setIsIOS(true);
-      setShowBanner(true);
+    const isAndroid = /android/.test(ua);
+    const isInApp = /line|fbav|fban|instagram|messenger|tiktok/.test(ua);
+
+    // 1. เปิดผ่านลิงก์ใน LINE / Facebook / Instagram
+    if (isInApp) {
+      setMode("inapp");
       return;
     }
 
-    // ดักจับอีเวนต์ติดตั้งของ Android / Chrome
+    // 2. เช็กว่าเป็น iPhone / iPad หรือไม่
+    if (iosDevice) {
+      setMode("ios");
+      return;
+    }
+
+    // 3. ดักจับอีเวนต์ติดตั้งของ Android / Chrome
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
-      setShowBanner(true);
+      setMode("prompt");
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
 
+    // 4. Android ที่ไม่ได้ใช้ Chrome เป็นหลัก (รอ 2.5 วิ ถ้าไม่เด้งอัตโนมัติให้สอนกดเอง)
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    if (isAndroid) {
+      fallbackTimer = setTimeout(() => {
+        setMode((prev) => (prev === null ? "android-other" : prev));
+      }, 2500);
+    }
+
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
     };
   }, []);
 
@@ -54,17 +72,17 @@ export default function CustomerInstallPrompt() {
     await deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
     if (outcome === "accepted") {
-      setShowBanner(false);
+      setMode(null);
     }
     setDeferredPrompt(null);
   };
 
   const handleDismiss = () => {
-    setShowBanner(false);
+    setMode(null);
     localStorage.setItem(HIDE_KEY, "true");
   };
 
-  if (!showBanner) return null;
+  if (!mode) return null;
 
   return (
     <div className="fixed bottom-4 left-3 right-3 z-50 max-w-md mx-auto">
@@ -80,15 +98,20 @@ export default function CustomerInstallPrompt() {
               ติดตั้งแอป นัดพบชาบูเสียบไม้
             </h3>
             <p className="text-xs text-gray-600 mt-0.5 leading-relaxed">
-              {isIOS
-                ? "กดปุ่มแชร์ (Share) ด้านล่าง แล้วเลือก 'เพิ่มไปยังหน้าจอโฮม' เพื่อเข้าเช็กแต้มง่ายๆ"
-                : "เพิ่มไว้หน้าจอมือถือ เพื่อเช็กแต้มและแลกของรางวัลได้สะดวกรวดเร็วขึ้น"}
+              {mode === "ios" &&
+                "กดปุ่มแชร์ (Share) ด้านล่าง แล้วเลือก 'เพิ่มไปยังหน้าจอโฮม' เพื่อเข้าเช็กแต้มง่ายๆ"}
+              {mode === "inapp" &&
+                "กดปุ่ม ⋮ หรือ ⋯ แล้วเลือก 'เปิดด้วยเบราว์เซอร์เริ่มต้น / Chrome / Safari' เพื่อติดตั้งแอปลงหน้าจอโฮม"}
+              {mode === "android-other" &&
+                "กดปุ่มเมนู ⋮ หรือ ≡ ของเบราว์เซอร์ แล้วเลือก 'เพิ่มไปยังหน้าจอหลัก' หรือ 'ติดตั้งแอป' เพื่อเข้าเช็กแต้มง่ายๆ"}
+              {mode === "prompt" &&
+                "เพิ่มไว้หน้าจอมือถือ เพื่อเช็กแต้มและแลกของรางวัลได้สะดวกรวดเร็วขึ้น"}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {!isIOS && deferredPrompt && (
+          {mode === "prompt" && deferredPrompt && (
             <button
               onClick={handleInstall}
               className="flex-1 bg-orange-500 hover:bg-orange-600 active:bg-orange-700 text-white text-xs font-bold py-2.5 px-4 rounded-xl cursor-pointer transition"
@@ -99,10 +122,10 @@ export default function CustomerInstallPrompt() {
           <button
             onClick={handleDismiss}
             className={`${
-              !isIOS && deferredPrompt ? "px-4" : "flex-1"
+              mode === "prompt" && deferredPrompt ? "px-4" : "flex-1"
             } bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-semibold py-2.5 rounded-xl cursor-pointer transition`}
           >
-            ไว้ทีหลัง
+            ค่อยก่อน
           </button>
         </div>
       </div>
