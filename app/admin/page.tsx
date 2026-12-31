@@ -1853,7 +1853,7 @@ playRejectSound();
     )}
   {t.email.toLowerCase() === PRIMARY_ADMIN_EMAIL && (
     <span className="text-xs text-gray-400 font-medium px-2 py-1">
-      🔒 บัญชีหลัก
+      🔒 บัญชีระบบ
     </span>
   )}
 </div>
