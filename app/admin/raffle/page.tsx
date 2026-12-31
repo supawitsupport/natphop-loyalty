@@ -1613,7 +1613,7 @@ export default function AdminRafflePage() {
               </div>
             </form>
           </div>
-        )}{/* กระดิ่งลอยมุมขวาล่าง เวลามีรายการรออนุมัติ */}
+        )}{/* กระดิ่งลอยมุมขวาบน เวลามีรายการรออนุมัติ (เหมือนหน้าหลักหลังบ้าน) */}
         {poolStats.pendingEntries.length > 0 && (
           <button
             type="button"
@@ -1622,12 +1622,10 @@ export default function AdminRafflePage() {
                 .getElementById("raffle-entries-section")
                 ?.scrollIntoView({ behavior: "smooth" });
             }}
-            className="fixed bottom-6 right-5 z-50 flex items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-bold px-4 py-3 rounded-full shadow-xl border-2 border-white animate-bounce cursor-pointer transition"
+            className="fixed top-4 right-5 z-50 flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2.5 rounded-full shadow-xl border-2 border-white animate-bounce cursor-pointer transition"
           >
-            <span className="text-xl leading-none">🔔</span>
-            <span className="text-sm">
-              รออนุมัติ {poolStats.pendingEntries.length}
-            </span>
+            <span className="text-lg leading-none">🔔</span>
+            <span className="text-sm">{poolStats.pendingEntries.length}</span>
           </button>
         )}
       </div>
