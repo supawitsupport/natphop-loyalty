@@ -712,12 +712,12 @@ export default function AdminRafflePage() {
         </div>
 
         {error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-2xl">
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md bg-red-600 text-white text-sm px-4 py-3 rounded-2xl shadow-lg text-center font-medium">
             {error}
           </div>
         )}
         {successMsg && (
-          <div className="bg-green-50 border border-green-200 text-green-700 text-sm px-4 py-3 rounded-2xl font-medium">
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md bg-green-600 text-white text-sm px-4 py-3 rounded-2xl shadow-lg text-center font-medium">
             ✅ {successMsg}
           </div>
         )}
