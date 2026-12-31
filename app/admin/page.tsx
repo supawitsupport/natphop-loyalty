@@ -376,6 +376,15 @@ const [savingEdit, setSavingEdit] = useState(false);
         .eq("is_active", true),
         
     ]);
+    if (!membersRes.error && membersRes.data) {
+      setMembers(membersRes.data);
+    }
+    if (!logsRes.error && logsRes.data) {
+      setLogs(logsRes.data as PointLog[]);
+    }
+    if (!pendingRes.error && pendingRes.data) {
+      setPendingPointLogs(pendingRes.data as PointLog[]);
+    }
     if (!earnedRes.error && earnedRes.data) {
       const map = new Map<string, number>();
       const purchaseMap = new Map<string, number>();
@@ -391,7 +400,7 @@ const [savingEdit, setSavingEdit] = useState(false);
         );
       }
       setLifetimePointsMap(map);
-      setTotalPurchaseMap(purchaseMap);    
+      setTotalPurchaseMap(purchaseMap);
     }
 
     if (!logsRes.error && logsRes.data) {
@@ -1290,7 +1299,8 @@ playRejectSound();
         )}
 
         {/* รายชื่อสมาชิก & แต้มสะสม */}
-        <div className="flex flex-col gap-3 mb-4">
+        <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
+          <div className="flex flex-col gap-3 mb-4">
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-bold text-gray-800">
                 รายชื่อสมาชิก & แต้มสะสม
@@ -1334,6 +1344,7 @@ playRejectSound();
                 </button>
               </div>
             </div>
+             </div>
           
           {loading ? (
             <p className="py-8 text-center text-gray-400 text-sm">
@@ -1477,6 +1488,8 @@ playRejectSound();
                       <th className="py-3 px-2">เบอร์ / อีเมล</th>
                       <th className="py-3 px-2 text-center">แต้มคงเหลือ</th>
                       <th className="py-3 px-2 text-center">สะสมรวม</th>
+                      <th className="py-3 px-2 text-center">สะสมรวม</th>
+                        <th className="py-3 px-2 text-center">ยอดซื้อรวม</th>
                       <th className="py-3 px-2">อัปเดตล่าสุด</th>
                       <th className="py-3 px-2 text-right">จัดการ</th>
                     </tr>
@@ -1489,15 +1502,18 @@ playRejectSound();
                         member.created_at;
                       const lifetimePts =
                         lifetimePointsMap.get(member.id) || member.points || 0;
+                      const totalPurchase = totalPurchaseMap.get(member.id) || 0;
                       const canRedeem =
                         minPointsRequired !== null &&
                         (member.points || 0) >= minPointsRequired;
                       return (
+                        
+                    
                         <tr
                           key={member.id}
                           className="border-b border-gray-100 hover:bg-gray-50"
                         >
-                          <td className="py-3 px-2 font-medium text-gray-800">
+                         <td className="py-3 px-2 font-medium text-gray-800">
                             {member.nickname}
                           </td>
                           <td className="py-3 px-2 text-gray-600 whitespace-nowrap">
@@ -1508,6 +1524,9 @@ playRejectSound();
                           </td>
                           <td className="py-3 px-2 text-center font-semibold text-purple-700">
                             {lifetimePts}
+                          </td>
+                          <td className="py-3 px-2 text-center font-semibold text-emerald-700 whitespace-nowrap">
+                            {totalPurchase.toLocaleString()} ฿
                           </td>
                           <td className="py-3 px-2 text-xs text-gray-500 whitespace-nowrap">
                             {formatThaiDateTime(lastTime)}
