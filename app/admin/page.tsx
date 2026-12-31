@@ -1267,49 +1267,51 @@ playRejectSound();
         )}
 
         {/* รายชื่อสมาชิก & แต้มสะสม */}
-        <div className="bg-white rounded-2xl shadow p-4 sm:p-5">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-            <div>
+        <div className="flex flex-col gap-3 mb-4">
+            <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-bold text-gray-800">
                 รายชื่อสมาชิก & แต้มสะสม
               </h2>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-gray-500 mt-0.5">
                 แสดงทั้ง &quot;แต้มคงเหลือ&quot; และ &quot;แต้มสะสมรวม&quot;
                 (ไม่ถูกหักตอนแลกส่วนลด 50 บาท)
               </p>
             </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full">
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ค้นหาชื่อเล่น หรือเบอร์โทร..."
-                className="flex-1 sm:w-60 px-3.5 py-2 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
+                className="w-full sm:flex-1 sm:max-w-xs px-3.5 py-2 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800"
               />
-              <button
-                onClick={fetchMembersAndLogs}
-                className="text-xs sm:text-sm font-medium text-orange-600 hover:text-orange-700 bg-orange-50 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer"
-              >
-                รีเฟรช
-              </button><button
-  onClick={() => setShowAddPointsDialog(true)}
-  className="text-xs sm:text-sm font-bold text-white bg-orange-500 hover:bg-orange-600 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer shadow-sm"
->
-  + เพิ่มแต้มหน้าร้าน
-</button>
-<button
-  type="button"
-  onClick={() => {
-    setShowStaffQR(false);
-    setShowCustomerQR(true);
-  }}
-  className="text-xs sm:text-sm font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer"
->
-  📱 QR ลูกค้า
-</button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={fetchMembersAndLogs}
+                  className="text-xs sm:text-sm font-medium text-orange-600 hover:text-orange-700 bg-orange-50 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer"
+                >
+                  รีเฟรช
+                </button>
+                <button
+                  onClick={() => setShowAddPointsDialog(true)}
+                  className="flex-1 sm:flex-none text-xs sm:text-sm font-bold text-white bg-orange-500 hover:bg-orange-600 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer shadow-sm"
+                >
+                  + เพิ่มแต้มหน้าร้าน
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowStaffQR(false);
+                    setShowCustomerQR(true);
+                  }}
+                  className="flex-1 sm:flex-none text-xs sm:text-sm font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer"
+                >
+                  📱 QR ลูกค้า
+                </button>
+              </div>
             </div>
-          </div>
-
+          
           {loading ? (
             <p className="py-8 text-center text-gray-400 text-sm">
               กำลังโหลดข้อมูล...
