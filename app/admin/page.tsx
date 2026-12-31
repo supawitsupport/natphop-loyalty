@@ -408,16 +408,17 @@ const [savingEdit, setSavingEdit] = useState(false);
       if (activeRewards.length > 0) {
         const minPts = Math.min(...activeRewards.map((r) => r.points_required));
         setMinPointsRequired(minPts);
-        const { count: pendingRaffle } = await supabase
+        
+      } else {
+        setMinPointsRequired(null);
+      }
+    }
+    const { count: pendingRaffle } = await supabase
       .from("raffle_entries")
       .select("id", { count: "exact", head: true })
       .eq("approval_status", "pending");
 
     setPendingRaffleCount(pendingRaffle || 0);
-      } else {
-        setMinPointsRequired(null);
-      }
-    }
     setLoading(false);
   };
 
