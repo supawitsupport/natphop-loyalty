@@ -266,12 +266,13 @@ export default function AdminRafflePage() {
       .eq("id", entryId);
 
    if (err) {
-   setError(`อนุมัติรายการไม่สำเร็จ: ${err.message}`);
- } else if (selectedCampaignId) {
-   playApproveSound(); // <--- เพิ่มบรรทัดนี้
-   await fetchEntries(selectedCampaignId);
-   showSuccess("อนุมัติสิทธิ์เข้ากล่องสุ่มเรียบร้อยแล้ว");
- }
+      setError(`อนุมัติรายการไม่สำเร็จ: ${err.message}`);
+    } else if (selectedCampaignId) {
+      playApproveSound();
+      await fetchEntries(selectedCampaignId);
+      showSuccess("อนุมัติสิทธิ์เข้ากล่องสุ่มเรียบร้อยแล้ว");
+    }
+  }; // <--- เติมบรรทัดนี้ครับ
 
   const openCreateCampaign = () => {
     setEditingCampaignId(null);
@@ -1615,4 +1616,4 @@ export default function AdminRafflePage() {
       </div>
     </main>
   );
-}};
+}
