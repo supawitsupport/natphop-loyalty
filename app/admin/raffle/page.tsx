@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { playApproveSound } from "@/lib/sound";
-import PushNotificationButton from "../../components/PushNotificationButton";
+
 
 type StoreMode = "points_only" | "raffle_only" | "both";
 
@@ -703,17 +703,15 @@ export default function AdminRafflePage() {
             <p className="text-sm text-gray-500 mt-0.5">
               เก็บสิทธิ์ตามยอดซื้อ (รองรับทั้งสมาชิกและลูกค้าไม่มีมือถือ)
             </p>
-            </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <PushNotificationButton />
-            <Link
-              href="/admin"
-              className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition shadow-sm"
-            >
-              ← กลับหน้าหลังบ้าน
-            </Link>
           </div>
-</div>
+          <Link
+            href="/admin"
+            className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition shadow-sm"
+          >
+            ← กลับหน้าหลังบ้าน
+          </Link>
+        </div>
+
         {error && (
           <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md bg-red-600 text-white text-sm px-4 py-3 rounded-2xl shadow-lg text-center font-medium">
             {error}
@@ -1198,7 +1196,7 @@ export default function AdminRafflePage() {
 
         {/* ตารางรายชื่อผู้มีสิทธิ์ในรอบนี้ */}
         {selectedCampaign && (
-          <div className="bg-white rounded-3xl shadow-sm border border-orange-100 p-5 sm:p-6 space-y-4">
+          <div id="raffle-entries-section" className="bg-white rounded-3xl shadow-sm border border-orange-100 p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-bold text-gray-800">
@@ -1615,6 +1613,22 @@ export default function AdminRafflePage() {
               </div>
             </form>
           </div>
+        )}{/* กระดิ่งลอยมุมขวาล่าง เวลามีรายการรออนุมัติ */}
+        {poolStats.pendingEntries.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              document
+                .getElementById("raffle-entries-section")
+                ?.scrollIntoView({ behavior: "smooth" });
+            }}
+            className="fixed bottom-6 right-5 z-50 flex items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-bold px-4 py-3 rounded-full shadow-xl border-2 border-white animate-bounce cursor-pointer transition"
+          >
+            <span className="text-xl leading-none">🔔</span>
+            <span className="text-sm">
+              รออนุมัติ {poolStats.pendingEntries.length}
+            </span>
+          </button>
         )}
       </div>
     </main>
