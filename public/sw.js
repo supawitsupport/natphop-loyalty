@@ -1,4 +1,4 @@
-//V2.0.0
+//V2.0.1
 self.addEventListener("push", function (event) {
   let data = {
     title: "นัดพบชาบูเสียบไม้",
