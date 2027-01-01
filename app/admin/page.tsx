@@ -1369,6 +1369,10 @@ playRejectSound();
                   const canRedeem =
                     minPointsRequired !== null &&
                     (member.points || 0) >= minPointsRequired;
+                  const redeemCount =
+                    minPointsRequired !== null && minPointsRequired > 0
+                      ? Math.floor((member.points || 0) / minPointsRequired)
+                      : 0;
                   return (
                     <div
                       key={member.id}
@@ -1403,15 +1407,20 @@ playRejectSound();
                       </div>
 
                       <div className="flex flex-wrap gap-1.5 pt-2 border-t border-gray-200">
-                        <button
+                       <button
                           onClick={() => setSelectedMemberForRedeem(member)}
-                          className={`w-full font-bold text-xs py-2.5 rounded-lg cursor-pointer shadow-sm transition ${
+                          className={`relative w-full font-bold text-xs py-2.5 rounded-lg cursor-pointer shadow-sm transition ${
                             canRedeem
                               ? "bg-orange-500 active:bg-orange-600 text-white"
                               : "bg-gray-200 active:bg-gray-300 text-gray-600"
                           }`}
                         >
                           🎁 แลกของรางวัล
+                          {redeemCount > 0 && (
+                            <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1 flex items-center justify-center rounded-full bg-red-600 text-white text-[11px] font-bold shadow-md ring-2 ring-white">
+                              {redeemCount}
+                            </span>
+                          )}
                         </button>
 
                         {isAdmin && (
@@ -1502,9 +1511,13 @@ playRejectSound();
                       const lifetimePts =
                         lifetimePointsMap.get(member.id) || member.points || 0;
                       const totalPurchase = totalPurchaseMap.get(member.id) || 0;
-                      const canRedeem =
+                     const canRedeem =
                         minPointsRequired !== null &&
                         (member.points || 0) >= minPointsRequired;
+                      const redeemCount =
+                        minPointsRequired !== null && minPointsRequired > 0
+                          ? Math.floor((member.points || 0) / minPointsRequired)
+                          : 0;
                       return (
                         
                     
@@ -1536,13 +1549,18 @@ playRejectSound();
                                 onClick={() =>
                                   setSelectedMemberForRedeem(member)
                                 }
-                                className={`font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer shadow-sm transition ${
+                                className={`relative font-bold text-xs px-2.5 py-1.5 rounded-lg cursor-pointer shadow-sm transition ${
                                   canRedeem
                                     ? "bg-orange-500 hover:bg-orange-600 text-white"
                                     : "bg-gray-200 hover:bg-gray-300 text-gray-600"
                                 }`}
                               >
                                 🎁 แลกของรางวัล
+                                {redeemCount > 0 && (
+                                  <span className="absolute -top-2 -right-2 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-600 text-white text-[10px] font-bold shadow-md ring-2 ring-white">
+                                    {redeemCount}
+                                  </span>
+                                )}
                               </button>
                               {isAdmin && (
                                 <>
