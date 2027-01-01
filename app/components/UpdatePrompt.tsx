@@ -20,32 +20,36 @@ export default function UpdatePrompt() {
       handleControllerChange
     );
 
-    navigator.serviceWorker.ready.then((registration) => {
-      // ถ้ามีเวอร์ชันใหม่มารออยู่แล้ว
-      if (registration.waiting) {
-        setWaitingWorker(registration.waiting);
-        setShowPrompt(true);
-      }
+    // สั่งลงทะเบียน sw.js อัตโนมัติสำหรับทุกเครื่อง
+    navigator.serviceWorker
+      .register("/sw.js")
+      .then((registration) => {
+        // ถ้ามีเวอร์ชันใหม่มารออยู่แล้ว
+        if (registration.waiting) {
+          setWaitingWorker(registration.waiting);
+          setShowPrompt(true);
+        }
 
-      // คอยดักฟังตอนมีการดาวน์โหลดเวอร์ชันใหม่เสร็จ
-      registration.addEventListener("updatefound", () => {
-        const newWorker = registration.installing;
-        if (!newWorker) return;
+        // คอยดักฟังตอนมีการดาวน์โหลดเวอร์ชันใหม่เสร็จ
+        registration.addEventListener("updatefound", () => {
+          const newWorker = registration.installing;
+          if (!newWorker) return;
 
-        newWorker.addEventListener("statechange", () => {
-          if (
-            newWorker.state === "installed" &&
-            navigator.serviceWorker.controller
-          ) {
-            setWaitingWorker(newWorker);
-            setShowPrompt(true);
-          }
+          newWorker.addEventListener("statechange", () => {
+            if (
+              newWorker.state === "installed" &&
+              navigator.serviceWorker.controller
+            ) {
+              setWaitingWorker(newWorker);
+              setShowPrompt(true);
+            }
+          });
         });
-      });
 
-      // สั่งเช็กเวอร์ชันใหม่ทุกครั้งที่เปิดแอป
-      registration.update().catch(() => {});
-    });
+        // สั่งเช็กเวอร์ชันใหม่ทุกครั้งที่เปิดแอป
+        registration.update().catch(() => {});
+      })
+      .catch(() => {});
 
     return () => {
       navigator.serviceWorker.removeEventListener(
