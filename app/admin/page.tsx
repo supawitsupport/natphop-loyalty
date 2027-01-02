@@ -2558,10 +2558,9 @@ playRejectSound();
       {/* Footer: เวอร์ชัน & เครดิตผู้พัฒนา */}
 <footer className="mt-8 pb-6 text-center text-[11px] text-gray-400 space-y-1">
   <p>
-    © 2027 นัดพบชาบูเสียบไม้ By ครูเต๊าะ 
-       <span className="font-mono">• อัพเดทระบบ{" "}{APP_VERSION}</span>
-  </p>
-  <p>Developed by Supawit_Emdoo</p>
+    © 2027 นัดพบชาบูเสียบไม้ By ครูเต๊าะ </p>
+      <p> <span className="font-mono">•อัพเดท{" "}</span></p>
+    <p>Made with ♥ Supawit_Emdoo •{APP_VERSION}</p>
 </footer>
     </main>
   );
