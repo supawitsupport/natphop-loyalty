@@ -86,6 +86,15 @@ function formatThaiDateTime(dateStr?: string | null) {
     }) + " น."
   );
 }
+// แปลง ISO String เป็นรูปแบบ YYYY-MM-DDTHH:mm สำหรับช่อง <input type="datetime-local">
+function toDateTimeLocalValue(dateStr?: string | null) {
+  const date = dateStr ? new Date(dateStr) : new Date();
+  if (isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate()
+  )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 const LIMIT_OPTIONS = [
   { value: 1, label: "วันละ 1 ครั้ง" },
@@ -130,9 +139,19 @@ export default function AdminPage() {
   const [showCustomerQR, setShowCustomerQR] = useState(false);
 
   const [editingMember, setEditingMember] = useState<Member | null>(null);
-const [editNickname, setEditNickname] = useState("");
-const [editContact, setEditContact] = useState("");
-const [savingEdit, setSavingEdit] = useState(false);
+  const [editNickname, setEditNickname] = useState("");
+  const [editContact, setEditContact] = useState("");
+  const [editPoints, setEditPoints] = useState<string>("0");
+  const [editUpdatedAt, setEditUpdatedAt] = useState<string>("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // State สำหรับแก้ไขรายการแต้มย้อนหลัง
+  const [editingLog, setEditingLog] = useState<PointLog | null>(null);
+  const [editLogAmount, setEditLogAmount] = useState<string>("0");
+  const [editLogPurchase, setEditLogPurchase] = useState<string>("0");
+  const [editLogNote, setEditLogNote] = useState<string>("");
+  const [editLogDate, setEditLogDate] = useState<string>("");
+  const [savingLogEdit, setSavingLogEdit] = useState(false);
 
   const [selectedMemberForRedeem, setSelectedMemberForRedeem] =
     useState<Member | null>(null);
@@ -719,6 +738,8 @@ playRejectSound();
     setEditingMember(member);
     setEditNickname(member.nickname);
     setEditContact(member.contact);
+    setEditPoints(String(member.points || 0));
+    setEditUpdatedAt(toDateTimeLocalValue(member.updated_at || member.created_at));
   };
 
   const handleSaveEditMember = async (e: React.FormEvent) => {
@@ -727,13 +748,16 @@ playRejectSound();
 
     const cleanName = editNickname.trim();
     const rawContact = editContact.trim();
+    const parsedPoints = Math.max(0, parseInt(editPoints, 10) || 0);
+    const updatedAtIso = editUpdatedAt
+      ? new Date(editUpdatedAt).toISOString()
+      : new Date().toISOString();
 
     if (!cleanName || !rawContact) {
       alert("กรุณากรอกชื่อเล่นและเบอร์โทร/อีเมลให้ครบถ้วน");
       return;
     }
 
-    // จัดรูปแบบเบอร์โทร (ถ้าเป็นเลข 10 หลักขึ้นต้นด้วย 0 ให้ตัดขีดออกเก็บเป็นตัวเลขล้วน)
     const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawContact);
     const digitsOnly = rawContact.replace(/\D/g, "");
     const isPhone = digitsOnly.length === 10 && digitsOnly.startsWith("0");
@@ -745,7 +769,6 @@ playRejectSound();
 
     setSavingEdit(true);
 
-    // เช็กว่าเบอร์หรืออีเมลใหม่นี้ซ้ำกับสมาชิกคนอื่นหรือไม่
     if (normalizedContact !== editingMember.contact) {
       const { data: dup } = await supabase
         .from("members")
@@ -766,7 +789,8 @@ playRejectSound();
       .update({
         nickname: cleanName,
         contact: normalizedContact,
-        updated_at: new Date().toISOString(),
+        points: parsedPoints,
+        updated_at: updatedAtIso,
       })
       .eq("id", editingMember.id);
 
@@ -780,6 +804,106 @@ playRejectSound();
     setLatestAlert(`✅ อัปเดตข้อมูลคุณ "${cleanName}" เรียบร้อยแล้ว!`);
     setTimeout(() => setLatestAlert(null), 4000);
     setEditingMember(null);
+    fetchMembersAndLogs();
+  };
+
+  // เปิดหน้าต่างแก้ไขรายการแต้ม (ย้อนหลังได้)
+  const openEditLog = (log: PointLog) => {
+    setEditingLog(log);
+    setEditLogAmount(String(log.change_amount ?? 0));
+    setEditLogPurchase(String(log.purchase_amount ?? 0));
+    setEditLogNote(log.note || "");
+    setEditLogDate(toDateTimeLocalValue(log.created_at));
+  };
+
+  // บันทึกการแก้ไขรายการแต้ม พร้อมคำนวณส่วนต่างให้แต้มคงเหลือสมาชิกอัตโนมัติ
+  const handleSaveEditLog = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingLog || role !== "admin") return;
+
+    const newAmount = parseInt(editLogAmount, 10) || 0;
+    const newPurchase = Math.max(0, parseFloat(editLogPurchase) || 0);
+    const oldAmount = editingLog.change_amount || 0;
+    const diff = newAmount - oldAmount;
+    const newCreatedAt = editLogDate
+      ? new Date(editLogDate).toISOString()
+      : editingLog.created_at;
+
+    setSavingLogEdit(true);
+
+    const { error: logErr } = await supabase
+      .from("point_logs")
+      .update({
+        change_amount: newAmount,
+        purchase_amount: newPurchase,
+        note: editLogNote.trim() || null,
+        created_at: newCreatedAt,
+      })
+      .eq("id", editingLog.id);
+
+    if (logErr) {
+      alert(`แก้ไขรายการแต้มไม่สำเร็จ: ${logErr.message}`);
+      setSavingLogEdit(false);
+      return;
+    }
+
+    // ถ้าจำนวนแต้มเปลี่ยน ให้ปรับแต้มคงเหลือของสมาชิกด้วยส่วนต่าง
+    if (diff !== 0) {
+      const member = members.find((m) => m.id === editingLog.member_id);
+      if (member) {
+        const nextPoints = Math.max(0, (member.points || 0) + diff);
+        await supabase
+          .from("members")
+          .update({ points: nextPoints })
+          .eq("id", member.id);
+      }
+    }
+
+    setSavingLogEdit(false);
+    setLatestAlert("✅ แก้ไขรายการแต้มและอัปเดตยอดรวมเรียบร้อยแล้ว!");
+    setTimeout(() => setLatestAlert(null), 4000);
+    setEditingLog(null);
+    fetchMembersAndLogs();
+  };
+
+  // ลบรายการแต้ม (เช่น กรณีสแกนซ้ำ) พร้อมหักแต้มออกจากยอดคงเหลือของสมาชิก
+  const handleDeleteLog = async (log: PointLog) => {
+    if (role !== "admin") return;
+    const member = members.find((m) => m.id === log.member_id);
+    const ok = window.confirm(
+      `ยืนยันลบรายการแต้ม (${
+        log.change_amount > 0 ? `+${log.change_amount}` : log.change_amount
+      } แต้ม) นี้ใช่หรือไม่?\n${
+        member
+          ? `ระบบจะปรับแต้มคงเหลือของคุณ "${member.nickname}" ให้อัตโนมัติ`
+          : ""
+      }`
+    );
+    if (!ok) return;
+
+    const { error } = await supabase
+      .from("point_logs")
+      .delete()
+      .eq("id", log.id);
+
+    if (error) {
+      alert(`ลบรายการไม่สำเร็จ: ${error.message}`);
+      return;
+    }
+
+    if (member && log.approval_status !== "pending") {
+      const nextPoints = Math.max(
+        0,
+        (member.points || 0) - (log.change_amount || 0)
+      );
+      await supabase
+        .from("members")
+        .update({ points: nextPoints })
+        .eq("id", member.id);
+    }
+
+    setLatestAlert("🗑️ ลบรายการแต้มและปรับยอดรวมเรียบร้อยแล้ว!");
+    setTimeout(() => setLatestAlert(null), 4000);
     fetchMembersAndLogs();
   };
 
@@ -1656,7 +1780,7 @@ playRejectSound();
             </span>
           </button>
 
-          {showLogs && (
+         {showLogs && (
             <div className="mt-4 pt-3 border-t border-gray-100">
               {logs.length === 0 ? (
                 <p className="py-6 text-center text-gray-400 text-sm">
@@ -1687,17 +1811,37 @@ playRejectSound();
                               {log.note || "-"}
                             </p>
                           </div>
-                          <span
-                            className={`shrink-0 font-bold px-2.5 py-1 rounded-full text-xs ${
-                              isPositive
-                                ? "bg-green-100 text-green-700"
-                                : "bg-red-100 text-red-700"
-                            }`}
-                          >
-                            {isPositive
-                              ? `+${log.change_amount}`
-                              : log.change_amount}
-                          </span>
+                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                            <span
+                              className={`font-bold px-2.5 py-1 rounded-full text-xs ${
+                                isPositive
+                                  ? "bg-green-100 text-green-700"
+                                  : "bg-red-100 text-red-700"
+                              }`}
+                            >
+                              {isPositive
+                                ? `+${log.change_amount}`
+                                : log.change_amount}
+                            </span>
+                            {isAdmin && (
+                              <div className="flex gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditLog(log)}
+                                  className="text-[11px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded-md cursor-pointer"
+                                >
+                                  แก้ไข
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteLog(log)}
+                                  className="text-[11px] bg-red-50 text-red-600 px-2 py-0.5 rounded-md cursor-pointer"
+                                >
+                                  ลบ
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       );
                     })}
@@ -1712,6 +1856,7 @@ playRejectSound();
                           <th className="py-2.5 px-2">ลูกค้า</th>
                           <th className="py-2.5 px-2 text-center">จำนวนแต้ม</th>
                           <th className="py-2.5 px-2">หมายเหตุ</th>
+                          <th className="py-2.5 px-2 text-right">จัดการ</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1746,7 +1891,26 @@ playRejectSound();
                               </td>
                               <td className="py-2.5 px-2 text-gray-600">
                                 {log.note || "-"}
-                              </td>
+                              </td><td className="py-2.5 px-2 text-right whitespace-nowrap">
+  {isAdmin && (
+    <div className="inline-flex gap-1.5">
+      <button
+        type="button"
+        onClick={() => openEditLog(log)}
+        className="bg-blue-100 hover:bg-blue-200 text-blue-700 text-xs px-2.5 py-1 rounded-lg cursor-pointer"
+      >
+        ✏️ แก้ไข
+      </button>
+      <button
+        type="button"
+        onClick={() => handleDeleteLog(log)}
+        className="bg-red-50 hover:bg-red-100 text-red-600 text-xs px-2.5 py-1 rounded-lg cursor-pointer"
+      >
+        ลบ
+      </button>
+    </div>
+  )}
+</td>
                             </tr>
                           );
                         })}
