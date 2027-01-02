@@ -2443,13 +2443,30 @@ playRejectSound();
               ยอดซื้อ (บาท)
             </label>
             <input
-              type="number"
-              min={0}
-              step="0.01"
-              value={editLogPurchase}
-              onChange={(e) => setEditLogPurchase(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800"
-            />
+  type="number"
+  min={0}
+  step="0.01"
+  value={editLogPurchase}
+  onChange={(e) => {
+    const val = e.target.value;
+    setEditLogPurchase(val);
+
+    const purchaseNum = parseFloat(val);
+    if (!isNaN(purchaseNum) && purchaseNum >= 0) {
+      const rate = Math.max(1, parseInt(pointsPerBaht, 10) || 50);
+      const calcPoints = Math.floor(purchaseNum / rate);
+
+      // อัปเดตช่องจำนวนแต้มให้อัตโนมัติ
+      setEditLogAmount(String(calcPoints));
+
+      // อัปเดตช่องหมายเหตุให้อัตโนมัติ
+      setEditLogNote(
+        `อนุมัติแล้ว: ยอดซื้อ ${purchaseNum.toLocaleString()} บาท (+${calcPoints} แต้ม)`
+      );
+    }
+  }}
+  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800"
+/>
           </div>
         </div>
 
