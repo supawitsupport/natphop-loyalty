@@ -2266,14 +2266,14 @@ playRejectSound();
     <form
       onSubmit={handleSaveEditMember}
       onClick={(e) => e.stopPropagation()}
-      className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6 space-y-4"
+      className="bg-white rounded-3xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4"
     >
       <div>
         <h3 className="text-lg font-bold text-gray-800">
           ✏️ แก้ไขข้อมูลสมาชิก
         </h3>
         <p className="text-xs text-gray-500 mt-1">
-          เปลี่ยนชื่อเล่น หรืออัปเดตเบอร์มือถือจริง (แต้มและประวัติจะยังอยู่ครบ)
+          แก้ชื่อเล่น เบอร์โทร แต้มคงเหลือ หรือวันที่/เวลาอัปเดตล่าสุดได้
         </p>
       </div>
 
@@ -2303,9 +2303,85 @@ playRejectSound();
             className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800"
             required
           />
-          <p className="text-[11px] text-gray-400 mt-1">
-            กรอกมีขีดหรือไม่มีขีดก็ได้ ระบบจะจัดรูปแบบให้อัตโนมัติ
-          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              แต้มคงเหลือ
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={editPoints}
+              onChange={(e) => setEditPoints(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm font-bold text-orange-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              วันที่/เวลาอัปเดต
+            </label>
+            <input
+              type="datetime-local"
+              value={editUpdatedAt}
+              onChange={(e) => setEditUpdatedAt(e.target.value)}
+              className="w-full px-2.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* ประวัติรายการล่าสุดของสมาชิกคนนี้ */}
+      <div className="pt-3 border-t border-gray-100 space-y-2">
+        <p className="text-xs font-bold text-gray-700">
+          🕒 รายการแต้มล่าสุดของ {editingMember.nickname}
+        </p>
+        <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+          {logs.filter((l) => l.member_id === editingMember.id).length === 0 ? (
+            <p className="text-[11px] text-gray-400">ยังไม่มีรายการล่าสุด</p>
+          ) : (
+            logs
+              .filter((l) => l.member_id === editingMember.id)
+              .map((log) => (
+                <div
+                  key={log.id}
+                  className="bg-gray-50 border border-gray-100 rounded-xl p-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[10px] text-gray-400">
+                      {formatThaiDateTime(log.created_at)}
+                    </p>
+                    <p className="font-semibold text-gray-800 truncate">
+                      {log.change_amount > 0
+                        ? `+${log.change_amount}`
+                        : log.change_amount}{" "}
+                      แต้ม • {log.note || "-"}
+                    </p>
+                  </div>
+                  <div className="flex gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMember(null);
+                        openEditLog(log);
+                      }}
+                      className="bg-blue-100 text-blue-700 px-2 py-1 rounded-lg text-[11px] cursor-pointer"
+                    >
+                      แก้
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteLog(log)}
+                      className="bg-red-50 text-red-600 px-2 py-1 rounded-lg text-[11px] cursor-pointer"
+                    >
+                      ลบ
+                    </button>
+                  </div>
+                </div>
+              ))
+          )}
         </div>
       </div>
 
@@ -2323,6 +2399,101 @@ playRejectSound();
           className="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-2.5 rounded-xl cursor-pointer transition disabled:opacity-60"
         >
           {savingEdit ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+        </button>
+      </div>
+    </form>
+  </div>
+)}
+
+{editingLog && (
+  <div
+    className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+    onClick={() => setEditingLog(null)}
+  >
+    <form
+      onSubmit={handleSaveEditLog}
+      onClick={(e) => e.stopPropagation()}
+      className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6 space-y-4"
+    >
+      <div>
+        <h3 className="text-lg font-bold text-gray-800">
+          ✏️ แก้ไขรายการแต้มย้อนหลัง
+        </h3>
+        <p className="text-xs text-gray-500 mt-1">
+          ปรับแต้ม ยอดซื้อ หมายเหตุ หรือวัน/เวลาเดิมได้ ระบบจะปรับยอดรวมสมาชิกให้อัตโนมัติ
+        </p>
+      </div>
+
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              จำนวนแต้ม (+/-)
+            </label>
+            <input
+              type="number"
+              value={editLogAmount}
+              onChange={(e) => setEditLogAmount(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm font-bold text-orange-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              ยอดซื้อ (บาท)
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={editLogPurchase}
+              onChange={(e) => setEditLogPurchase(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1">
+            วันที่ / เวลาของรายการ
+          </label>
+          <input
+            type="datetime-local"
+            value={editLogDate}
+            onChange={(e) => setEditLogDate(e.target.value)}
+            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800"
+            required
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1">
+            หมายเหตุ
+          </label>
+          <input
+            type="text"
+            value={editLogNote}
+            onChange={(e) => setEditLogNote(e.target.value)}
+            placeholder="เช่น แก้ไขยอดซื้อจริง 150 บาท"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800"
+          />
+        </div>
+      </div>
+
+      <div className="flex gap-2 pt-1">
+        <button
+          type="button"
+          onClick={() => setEditingLog(null)}
+          className="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-semibold py-2.5 rounded-xl cursor-pointer transition"
+        >
+          ยกเลิก
+        </button>
+        <button
+          type="submit"
+          disabled={savingLogEdit}
+          className="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-2.5 rounded-xl cursor-pointer transition disabled:opacity-60"
+        >
+          {savingLogEdit ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
         </button>
       </div>
     </form>
