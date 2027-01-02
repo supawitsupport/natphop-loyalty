@@ -95,7 +95,7 @@ export default function HomePage() {
   const [activeCampaign, setActiveCampaign] = useState<OpenCampaign | null>(
     null
   );
-
+const APP_VERSION = "2027-01-02-v1.0.1";
   const [nickname, setNickname] = useState("");
   const [contact, setContact] = useState("");
   const [purchaseAmount, setPurchaseAmount] = useState("");
@@ -1196,8 +1196,17 @@ export default function HomePage() {
               </form>
             )}
           </>
-        )}<CustomerInstallPrompt />
+        )}
+        <CustomerInstallPrompt />
       </div>
+   {/* Footer: เวอร์ชัน & เครดิตผู้พัฒนา */}
+<footer className="mt-8 pb-6 text-center text-[11px] text-gray-400 space-y-1">
+  <p>
+    © 2027 นัดพบชาบูเสียบไม้ By ครูเต๊าะ •{" "}
+    <span className="font-mono">v{APP_VERSION}</span>
+  </p>
+ 
+</footer>
     </main>
   );
 }
