@@ -38,6 +38,7 @@ type AdminUser = {
 };
 
 const PRIMARY_ADMIN_EMAIL = "supawit.support@gmail.com";
+const APP_VERSION = "2027-01-02-v1.0.1"; // เปลี่ยนเลขนี้ทุกครั้งที่อยากบังคับทุกเครื่องรีเฟรช อัพเดทระบบ
 
 function getTeamRoleBadge(t: AdminUser) {
   if (t.role === "admin") {
@@ -188,6 +189,7 @@ export default function AdminPage() {
         // ข้ามหากเบราว์เซอร์ไม่รองรับ
       }
     };
+    
 
     window.addEventListener("pointerdown", unlockAudio, { once: true });
     window.addEventListener("touchstart", unlockAudio, { once: true });
@@ -198,7 +200,28 @@ export default function AdminPage() {
       window.removeEventListener("touchstart", unlockAudio);
       window.removeEventListener("keydown", unlockAudio);
     };
+    
   }, []);
+  // บังคับรีเฟรชและล้าง Cache อัตโนมัติเมื่อมีการอัปเดตเวอร์ชันใหม่
+useEffect(() => {
+  if (typeof window === "undefined") return;
+  const savedVersion = localStorage.getItem("natphop_admin_version");
+
+  if (savedVersion !== APP_VERSION) {
+    localStorage.setItem("natphop_admin_version", APP_VERSION);
+
+    if (savedVersion) {
+      if (typeof caches !== "undefined") {
+        caches
+          .keys()
+          .then((names) => Promise.all(names.map((n) => caches.delete(n))))
+          .finally(() => window.location.reload());
+      } else {
+        window.location.reload();
+      }
+    }
+  }
+}, []);
 
   const checkUserRole = async (currentUser: User) => {
     const email = currentUser.email?.toLowerCase();
