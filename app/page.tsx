@@ -876,38 +876,40 @@ export default function HomePage() {
                     const needMore = reward.points_required - result.points;
                     return (
                       <div
-                        key={reward.id}
-                        className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
-                          canRedeem
-                            ? "bg-green-50 border-green-200"
-                            : "bg-gray-50 border-gray-200"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-gray-800 truncate">
-                            {reward.title}
-                          </p>
-                          {reward.description && (
-                            <p className="text-xs text-gray-500 truncate mt-0.5">
-                              {reward.description}
-                            </p>
-                          )}
-                          <p className="text-xs font-semibold text-orange-600 mt-1">
-                            ใช้ {reward.points_required} แต้ม
-                          </p>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          {canRedeem ? (
-                            <span className="inline-block bg-green-600 text-white text-xs font-bold px-2.5 py-1 rounded-full">
-                              แลกได้แล้ว!
-                            </span>
-                          ) : (
-                            <span className="inline-block bg-gray-200 text-gray-600 text-xs font-medium px-2.5 py-1 rounded-full">
-                              ขาด {needMore} แต้ม
-                            </span>
-                          )}
-                        </div>
-                      </div>
+  key={reward.id}
+  className="bg-gray-50 border border-gray-200 rounded-2xl p-3.5 space-y-2.5"
+>
+  {/* ส่วนข้อความชื่อและรายละเอียด (โชว์เต็ม ไม่ตัดคำ) */}
+  <div className="space-y-1">
+    <p className="font-bold text-gray-800 text-sm leading-snug break-words">
+      {reward.title}
+    </p>
+    {reward.description && (
+      <p className="text-xs text-gray-500 leading-relaxed break-words">
+        {reward.description}
+      </p>
+    )}
+  </div>
+
+  {/* ส่วนแถวล่าง: แต้มที่ใช้ (ซ้าย) + สถานะ/ขาดกี่แต้ม (ขวา) */}
+  <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-200/70">
+    <span className="text-xs font-bold text-orange-600">
+      ใช้ {reward.points_required} แต้ม
+    </span>
+
+    <span
+      className={`text-[11px] font-semibold px-3 py-1 rounded-full shrink-0 ${
+        canRedeem
+          ? "bg-green-100 text-green-700"
+          : "bg-gray-200 text-gray-600"
+      }`}
+    >
+      {canRedeem
+        ? "แลกได้แล้ว 🎉"
+        : `ขาด ${needMore} แต้ม`}
+    </span>
+  </div>
+</div>
                     );
                   })}
                 </div>
