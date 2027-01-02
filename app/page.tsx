@@ -1201,11 +1201,10 @@ const APP_VERSION = "2027-01-02-v1.0.1";
       </div>
    {/* Footer: เวอร์ชัน & เครดิตผู้พัฒนา */}
 <footer className="mt-8 pb-6 text-center text-[11px] text-gray-400 space-y-1">
-  <p>
+ <p>
     © 2027 นัดพบชาบูเสียบไม้ By ครูเต๊าะ </p>
-      <p> <span className="font-mono">•อัพเดท{" "}</span></p>
-    <p>Made with ♥ Supawit_Emdoo •{APP_VERSION}</p>
- 
+      <p> <span className="font-mono">•อัพเดท•{APP_VERSION}{" "}</span></p>
+    <p>Made with ♥ Supawit_Emdoo </p>
 </footer>
     </main>
   );
