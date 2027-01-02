@@ -95,7 +95,7 @@ export default function HomePage() {
   const [activeCampaign, setActiveCampaign] = useState<OpenCampaign | null>(
     null
   );
-const APP_VERSION = "2 มกราคม 2570 - v1.0.1";
+const APP_VERSION = "2 มกราคม 2570  v1.0.1";
   const [nickname, setNickname] = useState("");
   const [contact, setContact] = useState("");
   const [purchaseAmount, setPurchaseAmount] = useState("");

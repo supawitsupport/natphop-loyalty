@@ -38,7 +38,7 @@ type AdminUser = {
 };
 
 const PRIMARY_ADMIN_EMAIL = "supawit.support@gmail.com";
-const APP_VERSION = "2027-01-02-v1.0.1"; // เปลี่ยนเลขนี้ทุกครั้งที่อยากบังคับทุกเครื่องรีเฟรช อัพเดทระบบ
+const APP_VERSION = "2 มกราคม 2570  v1.0.1"; // เปลี่ยนเลขนี้ทุกครั้งที่อยากบังคับทุกเครื่องรีเฟรช อัพเดทระบบ
 
 function getTeamRoleBadge(t: AdminUser) {
   if (t.role === "admin") {
