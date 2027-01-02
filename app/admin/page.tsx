@@ -907,12 +907,14 @@ playRejectSound();
     fetchMembersAndLogs();
   };
 
-  const handleResetAllPoints = async () => {
-    if (role !== "admin" || members.length === 0) return;
-    const confirmed = window.confirm(
-      `⚠️ ยืนยันรีเซ็ตแต้มของลูกค้าทั้งหมด (${members.length} คน) ให้เป็น 0 แต้มหรือไม่?\n(รายชื่อและเบอร์โทรจะยังอยู่เหมือนเดิม)`
-    );
-    if (!confirmed) return;
+ const handleResetAllPoints = async () => {
+  const confirmText = window.prompt(
+    `⚠️ ยืนยันรีเซ็ตแต้มสมาชิกทุกคน (${members.length} คน) ให้เป็น 0 หรือไม่?\n\nพิมพ์คำว่า "RESET" เพื่อยืนยัน:`
+  );
+  if (confirmText !== "RESET") {
+    if (confirmText !== null) alert("คำยืนยันไม่ถูกต้อง ยกเลิกการรีเซ็ตแต้มแล้วครับ");
+    return;
+  }
 
     const { error } = await supabase
       .from("members")
@@ -933,13 +935,14 @@ playRejectSound();
     fetchMembersAndLogs();
   };
 
-  const handleClearAllData = async () => {
-    if (role !== "admin" || members.length === 0) return;
-    const confirmed = window.confirm(
-      `🚨 คำเตือน: ยืนยันลบรายชื่อลูกค้าทั้งหมด (${members.length} คน) และประวัติแต้มทั้งหมดออกจากระบบหรือไม่?\n\nการกระทำนี้ไม่สามารถกู้คืนได้!`
-    );
-    if (!confirmed) return;
-
+ const handleClearAllData = async () => {
+  const confirmText = window.prompt(
+    `🚨 อันตราย! ข้อมูลลูกค้าทั้งหมด (${members.length} คน) และประวัติแต้มจะถูกลบถาวร\n\nพิมพ์คำว่า "DELETE" เพื่อยืนยัน:`
+  );
+  if (confirmText !== "DELETE") {
+    if (confirmText !== null) alert("คำยืนยันไม่ถูกต้อง ยกเลิกการล้างข้อมูลแล้วครับ");
+    return;
+  }
     await supabase
       .from("point_logs")
       .delete()
@@ -2124,7 +2127,7 @@ playRejectSound();
           </div>
         
         {/* โซนล้าง/เคลียร์ข้อมูลทั้งระบบ (แสดงเฉพาะ Admin) */}
-        {isAdmin && (
+        {user?.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL && (
           <div className="bg-white rounded-2xl shadow p-4 sm:p-5 border border-red-100">
             <h3 className="text-sm font-bold text-red-600 mb-3">
               ⚠️ จัดการข้อมูลทั้งระบบ (ระมัดระวังก่อนกด)
