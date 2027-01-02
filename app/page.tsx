@@ -1202,8 +1202,8 @@ const APP_VERSION = "2027-01-02-v1.0.1";
    {/* Footer: เวอร์ชัน & เครดิตผู้พัฒนา */}
 <footer className="mt-8 pb-6 text-center text-[11px] text-gray-400 space-y-1">
   <p>
-    © 2027 นัดพบชาบูเสียบไม้ By ครูเต๊าะ • อัพเดทระบบ:{" "}
-    <span className="font-mono">{APP_VERSION}</span>
+    © 2027 นัดพบชาบูเสียบไม้ By ครูเต๊าะ 
+    <span className="font-mono">• อัพเดทระบบ{" "}{APP_VERSION}</span>
   </p>
  
 </footer>
