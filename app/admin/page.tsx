@@ -2559,7 +2559,7 @@ playRejectSound();
 <footer className="mt-8 pb-6 text-center text-[11px] text-gray-400 space-y-1">
   <p>
     © 2027 นัดพบชาบูเสียบไม้ By ครูเต๊าะ •{" "}
-    <span className="font-mono">v{APP_VERSION}</span>
+    <span className="font-mono">{APP_VERSION}</span>
   </p>
   <p>Developed by Supawit_Emdoo</p>
 </footer>
