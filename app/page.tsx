@@ -95,7 +95,7 @@ export default function HomePage() {
   const [activeCampaign, setActiveCampaign] = useState<OpenCampaign | null>(
     null
   );
-const APP_VERSION = "2027-01-02-v1.0.1";
+const APP_VERSION = "2 มกราคม 2570 - v1.0.1";
   const [nickname, setNickname] = useState("");
   const [contact, setContact] = useState("");
   const [purchaseAmount, setPurchaseAmount] = useState("");
@@ -1202,8 +1202,8 @@ const APP_VERSION = "2027-01-02-v1.0.1";
    {/* Footer: เวอร์ชัน & เครดิตผู้พัฒนา */}
 <footer className="mt-8 pb-6 text-center text-[11px] text-gray-400 space-y-1">
  <p>
-    © 2027 นัดพบชาบูเสียบไม้ By ครูเต๊าะ </p>
-      <p> <span className="font-mono">•อัพเดท•{APP_VERSION}{" "}</span></p>
+    © 2570 นัดพบชาบูเสียบไม้ By ครูเต๊าะ </p>
+      <p> <span className="font-mono">•อัพเดท•{APP_VERSION}</span></p>
     <p>Made with ♥ Supawit_Emdoo </p>
 </footer>
     </main>
