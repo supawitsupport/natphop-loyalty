@@ -660,7 +660,7 @@ const APP_VERSION = "2027-01-02-v1.0.1";
       : 0;
 
   return (
-    <main className="min-h-screen bg-[#FFF7ED] flex items-center justify-center p-4">
+    <main className="min-h-screen bg-[#FFF7ED] flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border-t-4 border-orange-500 p-7 sm:p-8">
         <div className="text-center mb-6">
           <div className="text-5xl mb-2">🍢</div>
